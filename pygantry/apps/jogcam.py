@@ -171,8 +171,11 @@ AGENT_JOBS = ("webcam_snapshot", "webcam_focus", "webcam_calibrate", "webcam_ref
 # an agent's help when the run asks for it (a fiducial not found), as a person's clicks (2026-12-04)
 HELP_JOBS = ("snapshot", "jog", "jog_z", "align", "record", "hand_back", "stop_run")
 
-LIGHT, GREEN, GRAY = chr(0x25CF), "#1aaa1a", "#c4c4c4"
-ORANGE = "#f08000"
+# colours (colour review 2026-12-04: text >= 4.5:1 on its background; a light's on and off clearly apart)
+LIGHT, GREEN, GRAY = chr(0x25CF), "#1e8e3e", "#e6e6e6"     # an off light: hollow (its grey outline)
+ORANGE = "#d35400"
+TX_OK, TX_WARN, TX_ERR, TX_DIM = "#1b6e20", "#a33a00", "#c00000", "#555555"   # text on the window's grey
+WARN_BG = "#f0a020"            # buttons and boxes that warn: DRY-RUN, safe mode off, Glue OFF, All valves OFF
 
 
 class Light(tk.Canvas):
@@ -370,6 +373,7 @@ class JogCamApp:
         style.configure("TNotebook.Tab", padding=(14, 4))
         style.configure("Small.TButton", padding=(2, 0), font=("Segoe UI", 8))
         style.configure("TLabelframe.Label", font=("Segoe UI", 10, "bold"))
+        style.configure("Help.TLabel", font=("Segoe UI", 8), foreground=TX_DIM)    # explanations: recede
         # the page buttons of positions / slots and the glue row: coloured boxes (_chip, _paint_chip)
         r.columnconfigure(0, weight=1)
         r.rowconfigure(0, weight=1)
@@ -400,10 +404,10 @@ class JogCamApp:
                 row=0, column=0, rowspan=2, padx=(0, 4))
             v = tk.Label(b, text="-", bg=bg, fg="#1a1a1a", font=("Consolas", 12, "bold"), width=10, anchor="e")
             v.grid(row=0, column=1, sticky="e")
-            s = tk.Label(b, text="", bg=bg, fg="#7a7a7a", font=("Segoe UI", 7))
+            s = tk.Label(b, text="", bg=bg, fg="#5f5f5f", font=("Segoe UI", 8))
             s.grid(row=1, column=1, sticky="e")
             self.axis_box[k] = (v, s)
-        self.step_lbl = tk.Label(stf, text="Idle", font=("Segoe UI", 10, "bold"), anchor="w", justify="left",
+        self.step_lbl = tk.Label(stf, text="Idle", font=("Segoe UI", 13, "bold"), anchor="w", justify="left",
                                  padx=6, pady=2, bg=self.STEP_COLOURS["idle"][0], fg=self.STEP_COLOURS["idle"][1])
         self.step_lbl.pack(anchor="w", fill="x", pady=(0, 2))     # the current step (_show_step)
         self.step_lbl.bind("<Configure>", lambda e: self.step_lbl.configure(wraplength=max(200, e.width - 14)))
@@ -455,7 +459,7 @@ class JogCamApp:
         top = ttk.Frame(right)
         top.grid(row=0, column=0, sticky="ew")
         top.columnconfigure(0, weight=1)
-        self.mode = tk.Label(top, font=("Segoe UI", 11, "bold"), width=15, pady=4)
+        self.mode = tk.Label(top, font=("Segoe UI", 13, "bold"), width=15, pady=4)
         self.mode.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
         tk.Button(top, text="ABORT  (Esc)", bg="#d00", fg="white", font=("Segoe UI", 13, "bold"),
                   padx=12, pady=2, command=self.abort).grid(row=0, column=1, sticky="nsew")
@@ -468,7 +472,7 @@ class JogCamApp:
         self.op_back_btn.pack(side="left", padx=(4, 0))
         self.op_stop_btn = tk.Button(opf, text="Stop run", width=9, state="disabled", command=self.op_stop_run)
         self.op_stop_btn.pack(side="left", padx=(4, 0))
-        self.op_lbl = tk.Label(opf, text="", anchor="w", justify="left", font=("Segoe UI", 9, "bold"), fg="#b05000",
+        self.op_lbl = tk.Label(opf, text="", anchor="w", justify="left", font=("Segoe UI", 9, "bold"), fg=TX_WARN,
                                wraplength=420)
         self.op_lbl.pack(side="left", padx=(8, 0), fill="x", expand=True)
         self.remote_var = tk.BooleanVar(value=False)
@@ -495,6 +499,8 @@ class JogCamApp:
             buttons.append(ttk.Button(mrow, text=txt, width=12, command=cmd))
         for i, w in enumerate(buttons):
             w.grid(row=i // 4, column=i % 4, padx=2, pady=2, sticky="ew")
+        for i in range(4):                         # the buttons fill the frame: level with the jog grid
+            mrow.columnconfigure(i, weight=1, uniform="mv")
         ttk.Separator(mv).pack(fill="x", pady=4)
         jrow = ttk.Frame(mv); jrow.pack(fill="x")
         # jog grid, laid out as the operator sees the table: back at the top, toward you at the bottom;
@@ -575,7 +581,7 @@ class JogCamApp:
                 nl.grid(row=i, column=0, sticky="w", pady=1, padx=(0, 3))
                 for j, (txt, stp) in enumerate((("Go to", "go_to"), ("Align", "align"), ("Record", "record"),
                                                 ("Clear", "clear"))):
-                    ttk.Button(tbl, text=txt, width=7 if stp != "clear" else 6,
+                    ttk.Button(tbl, text=txt, width=7,
                                command=lambda k=i, s=stp: cmd(s, k)).grid(row=i, column=1 + j, padx=1, pady=1)
                 rec = ttk.Label(tbl, text="", font=info_font)
                 rec.grid(row=i, column=5, sticky="w", padx=(8, 0))
@@ -595,6 +601,7 @@ class JogCamApp:
         self.tray_page_btns = {sl: self._chip(row, "slot %d" % sl, self.tray_page, str(sl),
                                               lambda k=sl: self._tray_pick(k)) for sl in (1, 2)}
         for b in self.tray_page_btns.values():
+            b.configure(width=16)                          # "slot 2: tray 12" and a check mark
             b.pack(side="left", padx=(0, 3))
         ttk.Button(row, text="Measure all trays (Run panel)", width=-27,
                    command=self.measure_all_trays).pack(side="right")
@@ -712,12 +719,12 @@ class JogCamApp:
         self.disp_clear = ttk.Entry(row, width=6)
         self.disp_clear.insert(0, "0")
         self.disp_clear.pack(side="left", padx=(4, 4))
-        ttk.Label(row, text="(0 = LabVIEW)", font=("Segoe UI", 8)).pack(side="left")
+        ttk.Label(row, text="(0 = LabVIEW)", style="Help.TLabel").pack(side="left")
         ttk.Label(dp, text="thickness: LabVIEW's 'Proposed thickness for assembly dispense' (from the parts "
                            "database). silicon: module only, the glue goes on the silicon (120 / 200 / 300 um, "
                            "default 300).\nA run: measure the chosen positions' trays (when ticked), Secure "
                            "syringe, the glue on every ticked position, Remove syringe.",
-                  font=("Segoe UI", 8), justify="left").pack(anchor="w")
+                  style="Help.TLabel", justify="left").pack(anchor="w")
         self.disp_info = ttk.Label(dp, font=info_font, justify="left")
         self.disp_info.pack(anchor="w", pady=(4, 0))
         # the glue timer: syringe secured -> the last dispense line done (operator 2026-12-03)
@@ -726,13 +733,13 @@ class JogCamApp:
         self.disp_glue_lbls = self._glue_row(dp)
         row = ttk.Frame(dp); row.pack(fill="x", pady=(4, 0))
         ttk.Button(row, text="Show plan", width=11, command=self.dispense_show).pack(side="left", padx=1)
-        ttk.Button(row, text="Stop after line", width=14,
+        ttk.Button(row, text="Stop after line", width=15,
                    command=self.dispense_stop).pack(side="left", padx=1)
         row = ttk.Frame(dp); row.pack(fill="x", pady=(6, 0))
-        tk.Button(row, text="Dispense GLUE", width=15, bg="#7fc97f", font=("Segoe UI", 10, "bold"),
+        tk.Button(row, text="Dispense GLUE", width=18, bg="#7fc97f", font=("Segoe UI", 10, "bold"),
                   command=self.dispense_run).pack(side="left", padx=1)
         ttk.Label(dp, text="No dry run (operator 2026-12-03): to test without glue, run it with an empty "
-                           "syringe.", font=("Segoe UI", 8)).pack(anchor="w", pady=(4, 0))
+                           "syringe.", style="Help.TLabel").pack(anchor="w", pady=(4, 0))
         self.disp_stop_flag = False
 
         # the dispenser by hand, on the Dispense page (operator 2026-12-03: one page, not a Dispenser
@@ -750,7 +757,7 @@ class JogCamApp:
         ttk.Button(row, text="Set pressure", width=12, command=self.dsp_set_pressure).pack(side="left", padx=1)
         row = ttk.Frame(dsp); row.pack(fill="x", pady=(6, 0))
         tk.Button(row, text="Glue ON", width=10, bg="#7fc97f", command=lambda: self.dsp_glue(True)).pack(side="left", padx=1)
-        tk.Button(row, text="Glue OFF", width=10, bg="#f0a020", font=("Segoe UI", 9, "bold"),
+        tk.Button(row, text="Glue OFF", width=10, bg=WARN_BG, font=("Segoe UI", 9, "bold"),
                   command=lambda: self.dsp_glue(False)).pack(side="left", padx=1)
         ttk.Label(row, text="shot ms").pack(side="left", padx=(12, 0))
         self.dsp_shot = ttk.Entry(row, width=6)
@@ -758,7 +765,7 @@ class JogCamApp:
         self.dsp_shot.pack(side="left", padx=4)
         ttk.Button(row, text="Shot", width=6, command=self.dsp_shot_run).pack(side="left", padx=1)
         ttk.Button(row, text="Toggle (DI)", width=11, command=self.dsp_toggle).pack(side="left", padx=(12, 1))
-        ttk.Label(dsp, justify="left", font=("Segoe UI", 8), text=(
+        ttk.Label(dsp, justify="left", style="Help.TLabel", text=(
             "Glue ON/OFF and Shot need Arm. Hold the tip over a wipe or cup.\n"
             "The Ultimus must be in STEADY mode: pygantry (like LabVIEW) starts and stops the glue with the same\n"
             "toggle command (DI). If the unit runs on its own, Toggle sends one DI regardless of what pygantry thinks.\n"
@@ -775,10 +782,10 @@ class JogCamApp:
         self.pp_measure = tk.BooleanVar(value=True)
         ttk.Checkbutton(row, text="measure the trays and parts first", variable=self.pp_measure).pack(side="left")
         row = ttk.Frame(ppt); row.pack(fill="x", pady=(6, 0))
-        tk.Button(row, text="Pick & place all", width=16, bg="#9cc3ea", font=("Segoe UI", 10, "bold"),
+        tk.Button(row, text="Pick & place all", width=18, bg="#9cc3ea", font=("Segoe UI", 10, "bold"),
                   command=self.pp_run_all).pack(side="left", padx=1)
         ttk.Button(row, text="Stop after step", width=15, command=self.asm_stop).pack(side="left", padx=(8, 1))
-        ttk.Label(ppt, justify="left", font=("Segoe UI", 8), text=(
+        ttk.Label(ppt, justify="left", style="Help.TLabel", text=(
             "Runs, for every ticked position: vacuum ON -> measure the assembly trays and the parts (when ticked; "
             "else this session's measurements)" + NL + "-> PUT, part, place on each position -> Z up and home. "
             "No syringe, no glue (the glue: Dispense tab, or Assemble on the Assembly tab).")).pack(anchor="w",
@@ -806,7 +813,7 @@ class JogCamApp:
             e.pack(side="left")
             self.pp_startz[key] = e
         ttk.Label(row, text="(blank = 10 mm above the expected contact)",
-                  font=("Segoe UI", 8)).pack(side="left", padx=(8, 0))
+                  style="Help.TLabel").pack(side="left", padx=(8, 0))
         # live status (read with the vacuum lights every 0.5 s): the compression sensor and the
         # two tool vacuum sensors pick and place waits on
         row = ttk.Frame(pp_); row.pack(fill="x", pady=(6, 0))
@@ -816,13 +823,13 @@ class JogCamApp:
                           ("part", "part held (Tool Secondary)")):
             lt = Light(row)
             lt.pack(side="left", padx=(6, 2))
-            lb = ttk.Label(row, text=text, font=("Segoe UI", 9))
-            lb.pack(side="left")
+            lb = ttk.Label(row, text=text, font=("Segoe UI", 9), width=20 if key == "compression" else 0)
+            lb.pack(side="left")              # compression free / PRESSED: the lights beside stay put
             self.pp_lights[key] = (lt, lb, text)
         self.pp_info = ttk.Label(pp_, font=info_font, justify="left")
         self.pp_info.pack(anchor="w", pady=(4, 0))
         row = ttk.Frame(pp_); row.pack(fill="x", pady=(4, 0))
-        ttk.Button(row, text="Show plan", width=10, command=self.pp_show).pack(side="left", padx=1)
+        ttk.Button(row, text="Show plan", width=11, command=self.pp_show).pack(side="left", padx=1)
         ttk.Button(row, text="1 Pick up PUT", width=13, command=lambda: self.pp_step("put")).pack(side="left", padx=1)
         ttk.Button(row, text="2 Pick up part", width=14, command=lambda: self.pp_step("comp")).pack(side="left", padx=1)
         ttk.Button(row, text="3 Place", width=8, command=lambda: self.pp_step("place")).pack(side="left", padx=1)
@@ -830,7 +837,7 @@ class JogCamApp:
         ttk.Button(row, text="Vacuum ON (trays + part)", width=-22,   # never cut off
                    command=lambda: self.comp_vacuum_on("pp")).pack(side="left", padx=(8, 1))
         ttk.Label(pp_, text="Measure the component (Component tab) and the assembly tray first. The tool lowers at "
-                            "2 mm/s until the compression sensor trips.", font=("Segoe UI", 8)).pack(anchor="w", pady=(4, 0))
+                            "2 mm/s until the compression sensor trips.", style="Help.TLabel").pack(anchor="w", pady=(4, 0))
         self.tabs.bind("<<NotebookTabChanged>>", lambda e: (self._pp_refresh(), self.asm_show(quiet=True),
                                                             self._feature_for_tab()))
         self.pp_comp.bind("<<ComboboxSelected>>", lambda e: self._pp_apply_pairing())
@@ -850,20 +857,20 @@ class JogCamApp:
         self.asm_clear.insert(0, "0")
         self.asm_clear.pack(side="left", padx=(4, 4))
         ttk.Label(row, text="(0 = LabVIEW; > 0 raises the glue tip for a test; pick and place unchanged)",
-                  font=("Segoe UI", 8)).pack(side="left")
+                  style="Help.TLabel").pack(side="left")
         self.asm_info = ttk.Label(asm, font=info_font, justify="left")
         self.asm_info.pack(anchor="w", pady=(4, 0))
         # the glue's clock and positions: the Dispense tab only (operator 2026-12-04: no other step's
         # status is shown here either)
         row = ttk.Frame(asm); row.pack(fill="x", pady=(4, 0))
-        ttk.Button(row, text="Show plan", width=10, command=self.asm_show).pack(side="left", padx=1)
+        ttk.Button(row, text="Show plan", width=11, command=self.asm_show).pack(side="left", padx=1)
         ttk.Button(row, text="Stop after step", width=15, command=self.asm_stop).pack(side="left", padx=1)
         ttk.Button(row, text="Vacuum ON (trays + part)", width=-22,   # never cut off
                    command=lambda: self.comp_vacuum_on("asm")).pack(side="left", padx=(8, 1))
         row = ttk.Frame(asm); row.pack(fill="x", pady=(6, 0))
-        tk.Button(row, text="Assemble (GLUE)", width=16, bg="#7fc97f", font=("Segoe UI", 10, "bold"),
+        tk.Button(row, text="Assemble (GLUE)", width=18, bg="#7fc97f", font=("Segoe UI", 10, "bold"),
                   command=self.asm_run).pack(side="left", padx=1)
-        ttk.Label(asm, justify="left", font=("Segoe UI", 8), text=(
+        ttk.Label(asm, justify="left", style="Help.TLabel", text=(
             "Runs, for every ticked position: vacuum ON -> measure the assembly trays and the parts (when "
             "ticked; else this session's measurements)" + NL
             + "-> Secure syringe -> the glue on each position -> Remove syringe -> PUT, part, place on each "
@@ -878,7 +885,7 @@ class JogCamApp:
         vac = ttk.Frame(self.tabs, padding=(8, 6))
         self.tabs.add(vac, text="Vacuum")
         vrow = ttk.Frame(vac); vrow.pack(fill="x")
-        tk.Button(vrow, text="All valves OFF", bg="#f0a020", font=("Segoe UI", 9, "bold"),
+        tk.Button(vrow, text="All valves OFF", bg=WARN_BG, font=("Segoe UI", 9, "bold"),
                   command=self.all_valves_off).pack(side="left")
         self.valve_lbl = ttk.Label(vrow, text="", font=("Consolas", 9))
         self.valve_lbl.pack(side="left", padx=(10, 0))
@@ -897,6 +904,7 @@ class JogCamApp:
         for c in (0, 1):
             t = ttk.Frame(cols)
             t.grid(row=0, column=c, sticky="nw", padx=(0, 14) if c == 0 else 0)
+            t.columnconfigure(0, weight=1)        # the names' column takes the room: lights stay together
             for cc, txt in ((1, "valve"), (2, "vac")):
                 ttk.Label(t, text=txt, font=("Segoe UI", 8)).grid(row=0, column=cc, padx=3)
             tbls.append(t)
@@ -907,7 +915,7 @@ class JogCamApp:
             c = layout[group]
             t = tbls[c]
             rows_used[c] += 1
-            ttk.Label(t, text=title, font=("Segoe UI", 9, "bold"), wraplength=270, justify="left").grid(
+            ttk.Label(t, text=title, font=("Segoe UI", 9, "bold"), wraplength=380, justify="left").grid(
                 row=rows_used[c], column=0, columnspan=5, sticky="w", pady=(4 if rows_used[c] > 1 else 0, 0))
             for n in members:
                 rows_used[c] += 1
@@ -923,7 +931,7 @@ class JogCamApp:
                 ttk.Button(t, text="Off", width=3, style="Small.TButton",
                            command=lambda n=n: self.set_valve(False, n)).grid(row=i, column=4, padx=1, pady=0)
                 self.vac_rows[n] = (vl, sl, sensor)
-        ttk.Label(vac, justify="left", font=("Segoe UI", 8), text=(
+        ttk.Label(vac, justify="left", style="Help.TLabel", text=(
             "valve: output on   vac: the line's sensor sees vacuum   ?: no sensor matched" + NL +
             "Valves.txt names: component line N = Region 2 pos N Si/PCB vac, assembly line N = Region 1 pos N "
             "o ring vac," + NL +
@@ -974,7 +982,7 @@ class JogCamApp:
         self.safe_chk.configure(
             text="Safe mode: each motion waits for Move" if on
             else "Safe mode OFF: motions go WITHOUT asking",
-            bg=self.root.cget("bg") if on else "#f0a020")
+            bg=self.root.cget("bg") if on else WARN_BG)
         self.g.log.warning("safe mode %s", "ON" if on else "OFF (motions are not confirmed)")
         self.say("safe mode ON: each motion is shown and waits for Move" if on
                  else "safe mode OFF: motions go without asking; keep ABORT / E-stop in reach")
@@ -992,7 +1000,7 @@ class JogCamApp:
     def toggle_remote(self):
         on = bool(self.remote_var.get())
         self.jobboard.enabled = on
-        self.remote_chk.configure(bg="#f0a020" if on else self.root.cget("bg"))
+        self.remote_chk.configure(bg=WARN_BG if on else self.root.cget("bg"))
         self.g.log.warning("remote jobs %s", "ON" if on else "OFF")
         self.say("remote jobs %s%s" % ("ON" if on else "OFF",
                                        " (port %d)" % self.job_server.server_address[1] if on and self.job_server else ""))
@@ -1755,7 +1763,7 @@ class JogCamApp:
         on = self.op_control.is_set()
         claimable = on and self.help_ctx is not None and self.help_by != "operator"
         self.op_take_btn.configure(state="normal" if (not on or claimable) else "disabled",
-                                   bg="#f0b040" if on else self.root.cget("bg"))
+                                   bg=WARN_BG if on else self.root.cget("bg"))
         self.op_back_btn.configure(state="normal" if on else "disabled")
         self.op_stop_btn.configure(state="normal" if on and self.op_waiting else "disabled")
         if not on:
@@ -1955,18 +1963,22 @@ class JogCamApp:
                     lbl.configure(text=text)
 
     AXIS_BG = "#eef3f8"         # the axes' boxes (operator 2026-12-04: soft, not black)
+    AXIS_WARN_BG = "#fff1e0"    # an axis not enabled or not homed (orange border)
 
     # the glue's positions (operator 2026-12-03): dispensed green, being dispensed flashing green,
-    # to dispense blue (ticked in the Run panel, or waiting in this run), stopped orange, not in it grey
-    GLUE_COLOURS = {"done": ("#1a8a1a", "white"), "busy": ("#1a8a1a", "white"), "busy_off": ("#a8dca8", "#1a5a1a"),
-                    "todo": ("#1f5fbf", "white"), "stopped": ("#e08000", "white"), "off": ("#e4e4e4", "#9a9a9a")}
+    # to dispense blue (ticked in the Run panel, or waiting in this run), stopped orange, not in it grey.
+    # Colour review 2026-12-04: text >= 4.5:1; busy flashes LIGHT green with dark text, so it never
+    # looks like done (dark green, white text, a check mark); stopped: dark text and "!"
+    GLUE_COLOURS = {"done": ("#1e7b30", "white"), "busy": ("#7fcf8f", "#0b3d17"), "busy_off": ("#d6f0db", "#0b3d17"),
+                    "todo": ("#1f5fbf", "white"), "stopped": ("#e08000", "black"), "off": ("#ececec", "#666666")}
 
     def _chip(self, parent, text, variable=None, value=None, command=None):
         """A position's (or slot's) box, one look everywhere (operator 2026-12-04: the Assembly tray,
         Component and Dispense tabs had the same colours in three styles): a page button (variable,
         value: the page shown is sunken and bold) or, without a variable, a status box (the glue).
         Colours: _paint_chip."""
-        kw = dict(text=text, font=("Segoe UI", 9), padx=6, pady=1, borderwidth=2)
+        # a fixed width: a check mark or the page's bold text never pushes the boxes beside it
+        kw = dict(text=text, font=("Segoe UI", 9), padx=6, pady=1, borderwidth=2, width=14)
         if variable is None:
             return tk.Label(parent, relief="groove", **kw)
         return tk.Radiobutton(parent, variable=variable, value=value, command=command, indicatoron=0,
@@ -2031,9 +2043,10 @@ class JogCamApp:
             self._guide_cache = cache
         return cache.get(self.feature.get())
 
-    # the status line: (background, text colour) by state
-    STEP_COLOURS = {"idle": ("#e4e4e4", "#404040"), "running": ("#cfe3ff", "#0a2a5a"),
-                    "slow": ("#ffe08a", "#4a3300"), "operator": ("#ffb347", "#000000")}
+    # the status line: (background, text colour) by state; the chips' meanings (colour review
+    # 2026-12-04): working light green, slow amber, waiting for the operator orange (as stopped)
+    STEP_COLOURS = {"idle": ("#e4e4e4", "#404040"), "running": ("#d6f0db", "#0b3d17"),
+                    "slow": ("#ffe08a", "#4a3300"), "operator": ("#e08000", "#000000")}
     STEP_SLOW_S = 45.0                         # this long on one step: shown amber (stuck?)
 
     def _step_now(self):
@@ -2089,7 +2102,7 @@ class JogCamApp:
             pass
         g = self.g
         if g.dry_run:
-            self.mode.configure(text="DRY-RUN", bg="#f0a020")
+            self.mode.configure(text="DRY-RUN", bg=WARN_BG, fg="black")
         elif g.armed:
             self.mode.configure(text="LIVE + ARMED", bg="#e03030", fg="white")
         else:
@@ -2105,15 +2118,21 @@ class JogCamApp:
             if v.cget("text") != text:
                 v.configure(text=text)
             if s.cget("text") != state:
-                s.configure(text=state, fg="#7a7a7a" if ok else "#c06000")
+                s.configure(text=state, fg="#5f5f5f" if ok else TX_WARN)
+            box, bg = v.master, self.AXIS_BG if ok else self.AXIS_WARN_BG    # not enabled / homed: tinted
+            if box.cget("bg") != bg:
+                box.configure(bg=bg, highlightbackground="#b8c7d8" if ok else ORANGE)
+                for c in box.winfo_children():
+                    c.configure(bg=bg)
         lines = []
         comp = "?"
         if self.io_state and self.io_state[1]:
             v = self.io_state[1].get(g.cfg.compression_sensor)
             if v is not None:
                 comp = "PRESSED" if v == g.cfg.compression_pressed_state else "free"
+        estop = g.estop_active()                  # read once: it asks the controller
         lines.append("e-stop %s   joystick %s   compression %s   calibration %s" % (
-            "ACTIVE" if g.estop_active() else "ok", "ON" if g.joystick_active else "off", comp,
+            "ACTIVE" if estop else "ok", "ON" if g.joystick_active else "off", comp,
             ("%.3f um/px" % self.cal.um_per_px) if self.cal and self.cal.calibrated else "NOT calibrated"))
         cs = getattr(g, "cam_settings", None)
         mode = "  MANUAL (kept for detection)" if getattr(g, "camera_manual", False) else "  auto (per feature)"
@@ -2121,7 +2140,7 @@ class JogCamApp:
                                if cs else "camera" + mode,
                                fg="#ffb040" if getattr(g, "camera_manual", False) else "#e8e8e8")
         lines.append(self.env_text)
-        self.pos_lbl.configure(text=NL.join(lines))
+        self.pos_lbl.configure(text=NL.join(lines), foreground=TX_ERR if estop else "")     # e-stop: red
         self._status_cache = {
             "mode": self.mode.cget("text"), "dry_run": g.dry_run, "armed": g.armed, "busy": self.busy,
             "operator_control": {"on": self.op_control.is_set(), "waiting": self.op_waiting,
@@ -2534,7 +2553,7 @@ class JogCamApp:
 
     def _paint_fid(self, w, s, name):
         state = self._fid_state(s, name)
-        text = name + ("  " + chr(0x2713) if state == "done" else "")
+        text = name + {"done": "  " + chr(0x2713), "stopped": "  !"}.get(state, "")
         if getattr(w, "page_state", None) != state or w.cget("text") != text:
             self._paint_chip(w, state, text)
 
@@ -3065,14 +3084,14 @@ class JogCamApp:
         try:
             sel = self._pp_selection()
         except pickplace.PickPlaceError as e:
-            self.pp_pairing.configure(text="!! " + str(e), foreground="#c04000")
+            self.pp_pairing.configure(text="!! " + str(e), foreground=TX_WARN)
             return
         part = "" if self.pp_comp.get() else "  (no part measured at position %d yet)" % sel["pos"]
         text = ("slot %d position %d: PUT fixture row %d, component vacuum line %d, assembly o-ring line %d%s"
                 % (sel["slot"], sel["pos"], sel["put_row"], sel["comp_line"], sel["ring_line"], part))
         for w in sel["warnings"]:
             text += NL + "!! " + w
-        self.pp_pairing.configure(text=text, foreground="#c04000" if sel["warnings"] else "")
+        self.pp_pairing.configure(text=text, foreground=TX_WARN if sel["warnings"] else "")
 
     def _pp_inputs(self):
         self._pp_refresh()
@@ -3449,17 +3468,19 @@ class JogCamApp:
             r, c0 = 0, (slot - 1) * 7
             if slot == 2:
                 ttk.Separator(f, orient="vertical").grid(row=0, column=6, rowspan=3, sticky="ns", padx=10)
+            # two input columns per slot, labels right-aligned (colour review 2026-12-04): the trays
+            # above the thickness and silicon of each position
             ttk.Label(f, text="slot %d" % slot, font=("Segoe UI", 9, "bold")).grid(row=r, column=c0, sticky="w")
-            ttk.Label(f, text="assembly tray").grid(row=r, column=c0 + 1, sticky="e")
+            ttk.Label(f, text="assembly tray").grid(row=r, column=c0 + 2, sticky="e")
             cb = ttk.Combobox(f, values=trays, width=4, state="readonly")
             first = self.tray.get() if (slot == 1 and self.tray.get() in odd) else ((odd if slot == 1 else even) or [""])[0]
             cb.set(first)
-            cb.grid(row=r, column=c0 + 2, sticky="w", padx=(4, 8))
+            cb.grid(row=r, column=c0 + 3, sticky="w", padx=(4, 8))
             cb.bind("<<ComboboxSelected>>", lambda e, k=key: self._targets_changed(k))
             tg["tray"][slot] = cb
             if comp:
-                ttk.Label(f, text="component tray").grid(row=r, column=c0 + 3, columnspan=2, sticky="e")
-                cc = ttk.Combobox(f, values=[], width=6, state="readonly")
+                ttk.Label(f, text="component tray").grid(row=r, column=c0 + 4, sticky="e")
+                cc = ttk.Combobox(f, values=[], width=5, state="readonly")
                 cc.grid(row=r, column=c0 + 5, sticky="w", padx=(4, 0))
                 cc.bind("<<ComboboxSelected>>", lambda e, k=key: self._targets_changed(k))
                 tg["ctray"][slot] = cc
@@ -3920,7 +3941,7 @@ class JogCamApp:
         row = ttk.Frame(f); row.pack(fill="x", pady=(4, 0))
         ttk.Label(row, text="Component tab's part:").pack(side="left", padx=(0, 4))
         ttk.Button(row, text="Reference", width=10, command=lambda: self.webcam_comp("reference")).pack(side="left", padx=1)
-        ttk.Button(row, text="Locate", width=8, command=lambda: self.webcam_comp("locate")).pack(side="left", padx=1)
+        ttk.Button(row, text="Locate", width=10, command=lambda: self.webcam_comp("locate")).pack(side="left", padx=1)
         self.wc_info = ttk.Label(f, font=("Segoe UI", 8), justify="left", wraplength=self.WC_W)
         self.wc_info.pack(anchor="w", pady=(4, 0))
         self._webcam_info()
@@ -4585,7 +4606,7 @@ class JogCamApp:
         self.db_name_lbl = lab(r_, "", width=18, font=("Segoe UI", 9, "bold"))
         entry(r_, "stack_name", 20)
         ttk.Button(r_, text="Next number", width=12, command=self.db_next).pack(side="left", padx=(0, 6))
-        lab(r_, "(scan the QR code; no hyphens)", font=("Segoe UI", 8))
+        lab(r_, "(scan the QR code; no hyphens)", style="Help.TLabel")
         r_ = row(parent=pf)
         lab(r_, "assembly tray ID")
         self.db_tray_cb = combo(r_, "ass_tray_id", list(self.tray.cget("values")), 4, free=True)
@@ -4600,13 +4621,13 @@ class JogCamApp:
         ttk.Button(r_, text="Fill from assembly", width=17, command=self.db_fill).pack(side="left", padx=1)
         ttk.Button(r_, text="Check all", width=10, command=self.db_check).pack(side="left", padx=1)
         ttk.Button(r_, text="Save all", width=10, command=self.db_save).pack(side="left", padx=1)
-        tk.Button(r_, text="Push all to DB", width=14, bg="#f0c040", font=("Segoe UI", 9, "bold"),
+        tk.Button(r_, text="Push all to DB", width=14, bg=WARN_BG, font=("Segoe UI", 9, "bold"),
                   command=self.db_push).pack(side="left", padx=(12, 1))
         self.db_recs_lbl = ttk.Label(f, font=("Segoe UI", 8, "bold"), justify="left")
         self.db_recs_lbl.pack(anchor="w", pady=(4, 0))
         self.db_info = ttk.Label(f, font=info_font, justify="left")
         self.db_info.pack(anchor="w", pady=(4, 0))
-        ttk.Label(f, justify="left", font=("Segoe UI", 8), text=(
+        ttk.Label(f, justify="left", style="Help.TLabel", text=(
             "Fill from assembly: the last assembly run. Check: asks the database (read-only). Push: writes "
             "after you confirm (a name already in the database is refused)." + NL + "Every record is saved "
             "in out/db_records/. No base or top layer ID = a dummy run: saved locally, never sent (as "
@@ -4990,19 +5011,19 @@ class JogCamApp:
         lbl = getattr(self, "comp_check_lbl", None)
         if lbl is not None:
             if s is not None and s.result is None and getattr(s, "ch1_failed", None):
-                text, color = components.ch1_status({"kind": s.kind, "ch1_check": s.ch1_failed}), "#c00000"
+                text, color = components.ch1_status({"kind": s.kind, "ch1_check": s.ch1_failed}), TX_ERR
             elif s is not None and s.result is None and getattr(s, "center_failed", None):
-                text, color = components.center_status({"kind": s.kind, "center_check": s.center_failed}), "#c00000"
+                text, color = components.center_status({"kind": s.kind, "center_check": s.center_failed}), TX_ERR
             elif s is not None and s.result:
                 text = components.center_status(s.result)
                 ch1 = components.ch1_status(s.result)
-                color = "#1a8a1a" if "COMPLETE" in text else ("#c00000" if "FAILED" in text else "#b06000")
+                color = TX_OK if "COMPLETE" in text else (TX_ERR if "FAILED" in text else TX_WARN)
                 if ch1:
                     text += "; " + ch1
                     if "FAILED" in ch1:
-                        color = "#c00000"
-                    elif "not done" in ch1 and color == "#1a8a1a":
-                        color = "#b06000"
+                        color = TX_ERR
+                    elif "not done" in ch1 and color == TX_OK:
+                        color = TX_WARN
             else:
                 text, color = "", "black"
             if lbl.cget("text") != text:

@@ -95,12 +95,12 @@ Then **Go live**, **Arm**, **Enable** and **Home** (Z first, then X, U and Y tog
 
 ## The GUI
 
-- **Left:** X, Y, Z, U in boxes at the top (orange note when an axis isn't enabled or homed),
+- **Left:** X, Y, Z, U in boxes at the top (tinted orange when an axis isn't enabled or homed),
   the status line, the microscope view (crosshair, detection, the fiducial's guide circle),
   the messages below.
-- **Status line:** what the running job does now and for how long. Blue while it works, amber
-  after 45 s on one step, orange while it waits for the operator, grey when idle (with the last
-  job's outcome). The same goes to the log and to agents (`GET /status`, `"step"`).
+- **Status line:** what the running job does now and for how long. Light green while it works,
+  amber after 45 s on one step, orange while it waits for the operator, grey when idle (with the
+  last job's outcome); the e-stop line turns red when the e-stop is active. The same goes to the log and to agents (`GET /status`, `"step"`).
 - **Right:** mode, ABORT, the Move panel (jog, go to, U), the Fiducials box
   (Detect, Center, Focus, Calibrate, Record), and the webcam's picture in the top-right corner.
 - **The Run panel** chooses the run: the type (Module or Protomodule LD Full), each table
@@ -110,8 +110,10 @@ Then **Go live**, **Arm**, **Enable** and **Home** (Z first, then X, U and Y tog
 - **Tabs:** the runs first (Assembly, DB record, Dispense, Pick & place), then the detailed
   pages (Assembly tray, Component, Vacuum).
 - **Boxes, one style everywhere:** positions, slots, the glue row, each fiducial (TF, BF, FD…,
-  CH…) and the part's ID. Green done, flashing green busy, blue still to do, orange stopped (a
-  fiducial: the run waits for help with it), grey not in the run.
+  CH…) and the part's ID. Dark green with a check mark done, flashing light green busy, blue still to do,
+  orange with "!" stopped (a fiducial: the run waits for help with it), grey not in the run.
+  All text is at least 4.5:1 against its background, and done, busy and stopped differ in more
+  than hue (lightness, the marks, the blinking).
 
 ## A full assembly run
 
