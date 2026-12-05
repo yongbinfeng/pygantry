@@ -1,0 +1,62 @@
+{
+  "_notes": [
+    "pygantry's own limits. The controller's soft limits are UCSB's and are not enforced at TTU (X was moved to +7.5 mm with them set to -1250.1..0.1).",
+    "Controller soft limits (read 2026-11-11): X -1250.1..0.1, Y/YY -0.1..1250.1, Z -110..40 mm, U none; speed clamps X/Y 400, Z 30 mm/s, U 180 deg/s.",
+    "TTU directions (operator 2026-11-11): X+ right, Y+ toward the operator, Z+ down. X and Z home at 0 (X at the left end, Z at the top) and run positive. Z high 90 mm: a safe depth over all parts of the table (operator); raise it if needed. TTU fiducials sit at X 123-440, Y 699-1091, Z 64-87 mm.",
+    "z_up_sign: -1 means moving up is Z- (TTU); +1 means Z+ is up (UCSB).",
+    "camera: exposure (us) and gain set before each fiducial operation, like LabVIEW's Camera_Settings.txt. Operator 2026-11-12: tray and silicon (sensor) fiducials 15 ms, hexaboard 50 ms; default 15 ms, gain 1. Hexaboard FD 50000 us = LabVIEW's 'HB circ': a hexaboard hole that gets little light is too dim at 15 ms (FD2, tray 2, 2026-11-12). IDS U3-368xXCP-M: exposure 148 us .. 2 s, gain 1..15. fallback (operator 2026-11-14: hexaboards are lit from below through the tray, so the brightness depends on where they sit): when a fiducial is not found with its own setting, these are tried in turn and the first that finds it is used for its Center and Record. Hexaboard: 50 ms gain 2 finds a slanted hole that 50 ms gain 1 does not (out/images/series_20261114_110513), so gain 2 is the hexaboard default (operator 2026-11-14: hexaboard 50 ms gain 2, silicon and tray 15 ms gain 1); fallbacks 50 ms gain 1, 100 ms gain 2 for dim holes, 25 ms for bright ones. Assembly Tray Circle fallbacks (operator 2026-11-21: the room light is kept off for the webcam, and tray BF was then not found at 15 ms gain 1): 30 ms gain 1, 50 ms gain 2, 100 ms gain 2, then 8 ms for a bright one. They are only tried when the fiducial is not found with its own setting. Operator 2026-12-03: silicon default 5 ms (15 ms its fallback); tray marks need ~5 ms too, added as the last tray fallback (the day's good setting, out/good_camera.json, is tried first anyway).",
+    "travel_z_mm: before a long XY trip (Gantry.travel_to, e.g. to a tray fiducial) the head is raised to this Z, then lowered at the target. 0 = the top (home), the safe choice until a lower travel height is known; null = travel at the current height.",
+    "travel_min_mm: any XY move longer than this with the head below travel_z_mm goes Z up, then XY, then Z back down (operator, 2026-11-11). Shorter moves (fine jogs, Center and Calibrate corrections) stay at the current height. 1.0 until 2026-11-16; operator 2026-11-16: 5 mm is safe everywhere (the assembly tray's BF has obstacles near it), and the component tabs go up to 10 mm (ComponentSession.LOCAL_MM).",
+    "x/y max_speed 300 mm/s (operator 2026-11-12: as LabVIEW's Move Speed 300; was 100 for the first live runs). default_speed (50) is unchanged: jogs, Go and travel use it unless a routine asks for more (dispense: 300 between lines).",
+    "travel_z_speeds (operator 2026-11-12: speeds as LabVIEW): the Z moves of a travel (Gantry.travel_to, move() as a travel). Up = LabVIEW Clear.vi (Z Go to 0.1 at 100 mm/s, which the controller clamps to 30); down = ClearXYZTheta Go.vi (MoveAbs Z at 15 mm/s). Z max_speed 30 = the controller's Z clamp. Dispensing Z (14 mm/s) is its own setting (dispense.SETTINGS). Jogs and Go keep default_speed.",
+    "travel_xy_speed (operator 2026-11-13: as LabVIEW): XY speed of routine travels (Gantry.travel_to: Go to TF/BF, component fiducials, checks, syringe spot). LabVIEW's Go to Top Left/Right Fiducial is ClearXYZTheta Go at 300 (Carrier Tray Find Center.vi). Jogs and the manual Go keep default_speed.",
+    "Y is the gantry master; YY follows it on the controller, so pygantry commands Y only.",
+    "max_step_mm: longest single XY move allowed at working height (head below travel_z_mm). With the head up at travel_z_mm, XY moves are not limited: travel goes Z up, XY in one move, Z down (operator 2026-11-12: XY motion is stable).",
+    "z_safe_mm: XY moves are refused unless Z is at or ABOVE this height (physically; with z_up_sign -1 that means Z <= z_safe_mm); null until the safe Z height is measured on the gantry.",
+    "light_curtain_sensor: name in Sensors.txt; null = this gantry has none.",
+    "compression_sensor: TTU sensor reads ON at rest and OFF when pressed (confirmed by the operator 2026-11-11).",
+    "home: TTU's default home procedure (from the operator 2026-11-11):  G90 / G54 X0 Y0 Z0 U0 / HOME Z / G1 U2 F2000 / HOME X U Y / G1 U90 F2000.",
+    "home.preamble lines are sent to the controller as written. home.steps run through pygantry: 'home' homes those axes together in one command, 'move' is a checked absolute move (optional 'speed' in units/s, else the axis default_speed; replaces F2000).",
+    "home.home_speeds: controller HomeSpeed per axis, set only while the procedure runs and restored afterwards (controller default for U is 45 deg/s). Empty since 2026-11-12: rotation checked live, so U homes at the controller's own speed and the U moves run at 30 deg/s (operator: rotation fine, make homing faster). Was U 5 deg/s for the first live runs.",
+    "Rotation (U) is slow on purpose (5 deg/s) so the operator can check direction and reach the e-stop; raise once trusted."
+  ],
+  "compression_sensor": {"name": "Compression Sensor", "pressed_state": false},
+  "home": {
+    "preamble": ["G90", "G54 X0 Y0 Z0 U0"],
+    "home_speeds": {},
+    "steps": [
+      {"home": ["z"]},
+      {"move": {"u": 2.0}, "speed": 30.0},
+      {"home": ["x", "u", "y"]},
+      {"move": {"u": 90.0}, "speed": 30.0}
+    ]
+  },
+  "axes": {
+    "x": {"name": "X", "low": 0.0, "high": 1250.0, "max_speed": 300.0, "default_speed": 50.0},
+    "y": {"name": "Y", "low": 0.0, "high": 1250.0, "max_speed": 300.0, "default_speed": 50.0},
+    "z": {"name": "Z", "low": 0.0, "high": 90.0, "max_speed": 30.0, "default_speed": 10.0},
+    "u": {"name": "U", "low": null, "high": null, "max_speed": 45.0, "default_speed": 5.0}
+  },
+  "travel_z_speeds": {"up": 30.0, "down": 15.0},
+  "travel_xy_speed": 300.0,
+  "max_step_mm": 50.0,
+  "z_safe_mm": 90.0,
+  "z_up_sign": -1,
+  "travel_z_mm": 0.0,
+  "travel_min_mm": 5.0,
+  "camera": {
+    "default": {"exposure_us": 15000, "gain": 1.0},
+    "features": {
+      "Assembly Tray Circle": {"exposure_us": 15000,
+                               "fallback": [{"exposure_us": 30000, "gain": 1.0}, {"exposure_us": 50000, "gain": 2.0},
+                                            {"exposure_us": 100000, "gain": 2.0}, {"exposure_us": 8000, "gain": 1.0},
+                                            {"exposure_us": 5000, "gain": 1.0}]},
+      "LD Sensor Fiducial": {"exposure_us": 5000, "fallback": [{"exposure_us": 15000, "gain": 1.0}]},
+      "Hexaboard FD": {"exposure_us": 50000, "gain": 2.0,
+                       "fallback": [{"exposure_us": 50000, "gain": 1.0}, {"exposure_us": 100000, "gain": 2.0},
+                                    {"exposure_us": 25000, "gain": 1.0}]}
+    }
+  },
+  "light_curtain_sensor": null,
+  "camera_name": "cam7"
+}

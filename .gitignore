@@ -1,0 +1,19 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Run output: logs, saved images, recorded positions, snapshots
+logs/
+out/
+
+# never commit the database connection (password)
+assembly_data/Database Config/conn.txt
+
+# Machine state of this gantry: part models, webcam calibration and their dated backups
+config/part_models*.json
+config/webcam_calibration*.json
+
+# Git Bash crash dumps
+*.stackdump

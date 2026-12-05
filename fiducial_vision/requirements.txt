@@ -1,0 +1,7 @@
+# Gantry PC (Python 3.6, as set in Assembly Data/Controllers/Python.txt):
+#   numpy<=1.19.5 and opencv-python-headless<=4.6.0.66 are the last releases for 3.6.
+# Newer Python: any recent numpy / opencv-python-headless works.
+numpy>=1.14
+opencv-python-headless>=4.2
+# tests only
+pytest

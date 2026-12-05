@@ -1,0 +1,19 @@
+NI Slot	cDAQ1Mod5
+Compression Sensor	30
+Tool Primary Sensor	25
+Tool Secondary Sensor	24
+Region Sensors [0]	14
+Region Sensors [1]	16
+Region Sensors [2]	23
+Region Sensors [3]	12
+Region 1 pos 1 o ring sensor	7
+Region 1 pos 2 o ring sensor	3
+Region 1 pos 3 o ring sensor	21
+Region 1 pos 4 o ring sensor	22
+Region 2 pos 1 Si/PCB sensor	11
+Region 2 pos 2 Si/PCB sensor	4
+Region 2 pos 1 Si/PCB sensor	17
+Region 2 pos 2 Si/PCB sensor	20
+N/A	-1
+N/A	-1
+Dispenser   -1

@@ -1,0 +1,18 @@
+NI Slot	cDAQ1Mod1
+N/A	-1
+Tool Primary Valve	21
+Tool Secondary Valve	20
+Region Valves [0]	12
+Region Valves [1]	14
+Region Valves [2]	19
+Region Valves [3]	10
+Region 1 pos 1 o ring vac	7
+Region 1 pos 2 o ring vac	3
+Region 1 pos 3 o ring vac	17
+Region 1 pos 4 o ring vac	18
+Region 2 pos 1 Si/PCB vac	9
+Region 2 pos 2 Si/PCB vac	4
+Region 2 pos 3 Si/PCB vac	15
+Region 2 pos 4 Si/PCB vac	16
+N/A	-1
+N/A	-1

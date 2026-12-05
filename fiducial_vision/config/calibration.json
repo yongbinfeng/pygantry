@@ -1,0 +1,27 @@
+{
+  "calibrated": true,
+  "A_mm_per_px": [
+    [
+      0.00044246055086974624,
+      0.0
+    ],
+    [
+      0.0,
+      0.00044246055086974624
+    ]
+  ],
+  "crosshair_px": [
+    1295.5,
+    971.5
+  ],
+  "image_size": [
+    2592,
+    1944
+  ],
+  "rms_um": null,
+  "n_points": 2,
+  "date": "2026-07-21",
+  "notes": "From TTU's own calibration: points (1540,720)-(1176,988) = 452.018 px for 0.2 mm, origin (1295.5,971.5), angle 0. The Jul 9 calibration (new_cam_cal2.png: 225.86 px for 0.1 mm) agrees to 0.06%. Image frame: after the Screen.txt 180 deg rotation, as LabVIEW shows it. Sign: LabVIEW's camera offset follows the gantry axes (setup slide 11), so A = +s * identity. Field of view about 1.15 x 0.86 mm. Verify live: Detect, jog X+ 0.1 mm, Detect: the dot should move about 226 px.",
+  "_summary": "0.442 um/px, rotation 0.00 deg, mirrored=False, crosshair=(1295.5, 971.5), fit rms=n/a um, n=2",
+  "source": "TTU LabVIEW (GantryDB_newCam_v2): NI Vision Point Distance Calibration in Acquire Image.vi, read from Desktop\\cal3_newcamsettings.png"
+}

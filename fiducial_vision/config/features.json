@@ -1,0 +1,55 @@
+{
+  "_comment": [
+    "One entry per fiducial type. Names follow the 'Machine Vision' list in LabVIEW (Camera.vi) where possible.",
+    "detector 'circle': polarity bright|dark, radius_px [min, max] in full-res pixels, method blob|hough.",
+    "detector 'template': template = image path relative to _template_dir, optional template_roi [x, y, w, h],",
+    "  angles_deg [start, stop, step], anchor_px = point of interest inside the template (default: its center).",
+    "Common: min_score (0..1), confirm_tol_um (how close the crosshair must be to accept), search_roi [x, y, w, h].",
+    "Circle options: edge_blur_px = blur before the sub-pixel edge fit (for textured marks), max_candidates = how many candidates to try (default 5).",
+    "TTU new camera (2592x1944, 2026): 'Hexaboard FD' and 'Assembly Tray Circle' checked on its images (see tests/data/newcam_*).",
+    "The CMU 'Sensor Cross' template was removed 2026-11-12 (TTU does not use the sensor cross; sensors use 'LD Sensor Fiducial')."
+  ],
+  "_template_dir": "templates",
+
+  "Hexaboard FD": {
+    "_note": "Backlit hexaboard hole. Most holes are bright with a clean rim (fit ~2 px). Some get little light (FD2, component tray 2, 2026-11-12): at 50 ms exposure (pygantry machine.json camera.features) the disc is visible but the rim is jagged with specks (fit ~14 px at r ~460), while the center repeats to 0.3 px between 50 and 100 ms. max_fit_rms_rel 0.035 accepts that rim.",
+    "detector": "circle",
+    "polarity": "bright",
+    "radius_px": [350, 750],
+    "min_circularity": 0.85,
+    "max_fit_rms_rel": 0.06,
+    "display_radius_px": 470,
+    "_display_note": "display_radius_px: the fiducial's size drawn around the crosshair in pygantry's camera view, to center it by eye when detection fails (display only). Hexaboard holes measured r 457-487 px; on a slanted hole align the thin outer rim, not the bright disc.",
+    "_rms_note": "0.035 -> 0.06 (operator 2026-11-14: accept the rough edge of slanted holes as a systematic). Slanted hole at X 1066.9 Y 838.3 (out/images/series_20261114_110513): 50 ms gain 2 gives rms 24.5 at r 458 and a center stable to 1 px under image shifts; 20-50 ms gain 1 gives rms 28-31 at r 435, a center 39 px (17 um) away that moves 10 px under shifts: rejected by 0.06. Use the same camera settings for all hexaboard holes.",
+    "min_score": 0.6,
+    "confirm_tol_um": 10
+  },
+  "Assembly Tray Circle": {
+    "_note": "TTU new camera: speckled bright disc (r ~107-111 px) with a dark rim; hough + edge blur needed",
+    "detector": "circle",
+    "polarity": "bright",
+    "method": "hough",
+    "hough_param1": 80,
+    "hough_param2": 25,
+    "edge_blur_px": 3,
+    "radius_px": [80, 150],
+    "display_radius_px": 108,
+    "min_circularity": 0.8,
+    "min_score": 0.5,
+    "confirm_tol_um": 10
+  },
+  "LD Sensor Fiducial": {
+    "_note": "TTU new camera, LD Full sensor fiducial (CH1, 2026-11-12): a gray square pad with a bright round opening (r ~282 px) and a small dark ring at its center (r ~25 px, same center within 0.5 um). The opening is fitted (its edge is speckled: edge_blur_px 5 gave the steadiest sub-pixel shifts, 0.18 px).",
+    "detector": "circle",
+    "polarity": "bright",
+    "method": "hough",
+    "hough_param1": 80,
+    "hough_param2": 25,
+    "edge_blur_px": 5,
+    "radius_px": [260, 320],
+    "display_radius_px": 282,
+    "min_circularity": 0.8,
+    "min_score": 0.5,
+    "confirm_tol_um": 10
+  }
+}
