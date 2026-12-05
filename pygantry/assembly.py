@@ -146,11 +146,13 @@ def _head_holds(g):
     return any(v.get(pickplace.TOOL[k][0]) for k in ("primary", "secondary"))
 
 
-def run_many(g, plans, say=None, ask=None, stop=None, start_z=None, checklist=True):
+def run_many(g, plans, say=None, ask=None, stop=None, start_z=None, checklist=True, glue=True):
     """Assemble several positions in one run (operator 2026-11-24), with the trays and the
     components already measured: the checklist (safe mode), every tray and component held,
     the silicon center checks, Secure syringe once, the glue on every position, Remove syringe
     once, then pick and place on every position in the same order, then Z up and home.
+    glue=False: the same without Secure syringe, the glue and Remove syringe (operator 2026-12-04:
+    the Pick & place tab's "Pick & place all", e.g. after a Dispense tab run).
 
     checklist=False: no "Assembly: before the glue" question (operator 2026-11-17: only in safe
     mode; a regular run stops only for Secure syringe, Remove syringe (after the glue, at the
@@ -169,7 +171,21 @@ def run_many(g, plans, say=None, ask=None, stop=None, start_z=None, checklist=Tr
     p0 = plans[0]
     up = getattr(g.cfg, "z_up_sign", 1)
     names = ", ".join(where(p) for p in plans)
-    if ask is not None and not g.dry_run and checklist:
+    if ask is not None and not g.dry_run and checklist and not glue:
+        parts = "\n".join("  %s: %s on component tray %s %s, PUT fixture row %d"
+                          % (where(p), p["comp_result"].get("kind"), p["comp_result"].get("component_tray", "?"),
+                             p["comp_result"].get("slot", "?"), p["selection"]["put_row"]) for p in plans)
+        if not ask("Pick and place: before starting",
+                   "%s, %s (no glue)\n\n"
+                   "- base plate(s) in place, vacuum ON\n"
+                   "- parts inspected (pygantry turns their vacuum on and checks the seal):\n%s\n"
+                   "- PUTs in the fixture\n"
+                   "- the syringe is off the head\n\n"
+                   "OK: %spick and place." % (p0["type"], names, parts,
+                                              "the silicon center check, " if components.is_sensor(p0["comp_result"])
+                                              else "")):
+            raise AssemblyError("not started (checklist not confirmed)")
+    elif ask is not None and not g.dry_run and checklist:
         parts = "\n".join("  %s: %s on component tray %s %s, PUT fixture row %d"
                           % (where(p), p["comp_result"].get("kind"), p["comp_result"].get("component_tray", "?"),
                              p["comp_result"].get("slot", "?"), p["selection"]["put_row"]) for p in plans)
@@ -188,8 +204,9 @@ def run_many(g, plans, say=None, ask=None, stop=None, start_z=None, checklist=Tr
         if not ok:
             raise AssemblyError("not started (checklist not confirmed)")
     for p in plans:
-        g.log.info("ASSEMBLY start: %s", describe(p, up, start_z).replace("\n", " | "))
-    say("assembly: %s, %s" % (p0["type"], names))
+        g.log.info("ASSEMBLY start%s: %s", "" if glue else " (pick and place only, no glue)",
+                   describe(p, up, start_z).replace("\n", " | "))
+    say("assembly: %s, %s%s" % (p0["type"], names, "" if glue else " (pick and place only, no glue)"))
 
     glued = []
 
@@ -216,13 +233,15 @@ def run_many(g, plans, say=None, ask=None, stop=None, start_z=None, checklist=Tr
         if components.is_sensor(p["comp_result"]) and not c1.get("ok") and components.ch1_status(p["comp_result"]):
             check("the CH1 check")                                        # (only with a reference picture)
             components.check_ch1(g, p["comp_result"], ask=ask, say=say)    # before any glue
-    check("the glue")
-
-    ends = dispense.run_many(g, [p["glue"] for p in plans], say=say, stop=stop, ask=ask,
-                             remove=False)                                  # Secure syringe first
-    glued = [where(p) for p in plans]
-    check("removing the syringe")
-    dispense.remove_syringe(g, p0["glue"], ask=ask, say=say)               # operator 2026-11-21
+    if glue:
+        check("the glue")
+        ends = dispense.run_many(g, [p["glue"] for p in plans], say=say, stop=stop, ask=ask,
+                                 remove=False)                              # Secure syringe first
+        glued = [where(p) for p in plans]
+        check("removing the syringe")
+        dispense.remove_syringe(g, p0["glue"], ask=ask, say=say)           # operator 2026-11-21
+    else:
+        ends = [None] * len(plans)
 
     out = []
     for p, t_glue in zip(plans, ends):
@@ -230,10 +249,11 @@ def run_many(g, plans, say=None, ask=None, stop=None, start_z=None, checklist=Tr
         while True:
             try:
                 contact = _pick_and_place(g, p, check, say, ask, start_z)
-                dt = time.monotonic() - t_glue
-                g.log.info("ASSEMBLY %s placed %.0f s after its glue; contacts PUT %.3f, part %.3f, place %.3f",
-                           where(p), dt, contact["put"], contact["part"], contact["place"])
-                say("assembly: %s placed %.0f s after its glue" % (where(p), dt))
+                dt = None if t_glue is None else time.monotonic() - t_glue
+                after = "" if dt is None else " %.0f s after its glue" % dt
+                g.log.info("ASSEMBLY %s placed%s; contacts PUT %.3f, part %.3f, place %.3f",
+                           where(p), after, contact["put"], contact["part"], contact["place"])
+                say("assembly: %s placed%s" % (where(p), after))
                 out.append({"slot": sel["slot"], "pos": sel["pos"], "contact": contact, "glue_to_place_s": dt,
                             "skipped": False})
                 break
@@ -247,8 +267,8 @@ def run_many(g, plans, say=None, ask=None, stop=None, start_z=None, checklist=Tr
                        "OK: retry this position (PUT, part, place).\nCancel: skip it or stop (next question)."
                        % (where(p), e)):
                     continue
-                if ask("Skip %s?" % where(p), "OK: skip %s (its glue stays on) and go on with the next position."
-                       "\nCancel: stop the run here." % where(p)):
+                if ask("Skip %s?" % where(p), "OK: skip %s%s and go on with the next position."
+                       "\nCancel: stop the run here." % (where(p), " (its glue stays on)" if glue else "")):
                     say("assembly: %s SKIPPED: %s" % (where(p), e))
                     out.append({"slot": sel["slot"], "pos": sel["pos"], "contact": None, "glue_to_place_s": None,
                                 "skipped": True, "error": str(e)})

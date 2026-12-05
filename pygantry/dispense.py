@@ -404,24 +404,20 @@ def secure_syringe(g, p, ask=None, say=None):
         g._move_now({"z": float(g.cfg.travel_z)}, speed=g.z_travel_speed(g.cfg.travel_z))
 
 
-REMOVE_ABOVE_MM = 5.0   # Remove syringe: the tip this far above the pedestal (the syringe is tight
-                        # in its holder by then, so it must not be pressed onto the pedestal)
-
-
 def remove_syringe(g, p, ask=None, say=None, then="pick and place starts"):
     """After the glue (operator 2026-11-21: before pick and place; 2026-11-24: at the end of a
-    Dispense tab GLUE run too): the head goes to the tray's syringe spot, where Secure syringe was,
-    with the tip REMOVE_ABOVE_MM above the pedestal, so the operator can take the syringe off; then
-    Z goes back up. Cancel stops there (the glue is on the base plate). ask(title, text) -> bool:
-    the operator (None: no dialog). then: what follows OK, for the dialog."""
+    Dispense tab GLUE run too): the head goes over the tray's syringe spot, where Secure syringe
+    was, at the travel height (operator 2026-12-04: the same XY is enough, no lowering: the operator
+    only takes the syringe away; the height matters for Secure syringe only). Cancel stops there
+    (the glue is on the base plate). ask(title, text) -> bool: the operator (None: no dialog).
+    then: what follows OK, for the dialog."""
     say = say or (lambda t: None)
     if not p.get("syringe"):
         raise DispenseError("tray %s: no syringe spot in its measurement (Remove syringe needs it)" % p["tray"])
-    x, y, z = p["syringe"]
-    z_remove = z + getattr(g.cfg, "z_up_sign", 1) * REMOVE_ABOVE_MM
-    steps = first_move_steps(g, (x, y), {"center": [0, 0, 0, 0.0], "wait_z": z_remove})
+    x, y, _ = p["syringe"]
+    steps = first_move_steps(g, (x, y), {"center": [0, 0, 0, 0.0], "wait_z": 0.0})[:-1]     # no Z down
     g.confirm("Remove syringe: tray %s syringe spot" % p["tray"],
-              "The head goes to the syringe spot, the tip %.0f mm above the pedestal." % REMOVE_ABOVE_MM + chr(10)
+              "The head goes over the syringe spot at the travel height (no lowering)." + chr(10)
               + g.describe(steps))
     say("dispense: to the tray %s syringe spot to remove the syringe" % p["tray"])
     run_first_move(g, steps, g.cfg.travel_xy_speed or g.cfg.axes["x"].default_speed)
@@ -432,7 +428,8 @@ def remove_syringe(g, p, ask=None, say=None, then="pick and place starts"):
                    + "OK: the syringe is removed; the head goes back up and %s." % then + chr(10)
                    + "Cancel: stop here (the head stays at the syringe spot; the glue is on the base plate)."):
             raise DispenseError("syringe not removed: stopped at the syringe spot after the glue")
-    g.log.info("syringe removed at the tray %s syringe spot X %.4f Y %.4f Z %.4f", p["tray"], x, y, z_remove)
+    g.log.info("syringe removed at the tray %s syringe spot X %.4f Y %.4f Z %.4f", p["tray"], x, y,
+               g.positions()["z"])
     say("dispense: syringe removed")
     if g.cfg.travel_z is not None:
         g._move_now({"z": float(g.cfg.travel_z)}, speed=g.z_travel_speed(g.cfg.travel_z))

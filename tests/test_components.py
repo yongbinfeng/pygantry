@@ -855,6 +855,7 @@ def test_gui_operator_takes_over_when_a_fiducial_is_not_found(cfg, monkeypatch, 
         app.measure_comp()
         assert until(lambda: app.op_waiting), "the run did not hand over"
         assert app.op_control.is_set() and "FD1" in app.op_reason and app.busy
+        assert app._help_open()                          # an agent may help until the operator acts
         assert until(lambda: "YOU HAVE CONTROL" in app.op_lbl.cget("text"))
         assert app.op_back_btn.cget("state") == "normal" and app.op_stop_btn.cget("state") == "normal"
 
@@ -864,12 +865,20 @@ def test_gui_operator_takes_over_when_a_fiducial_is_not_found(cfg, monkeypatch, 
             def fail(self, why, state="failed"):
                 self.state, self.error = state, why
         app.jobboard.enabled = True                      # remote jobs on (the Remote jobs tick)
-        j = Job()
-        app._start_job(j)
-        assert j.state == "refused" and "operator has control" in j.error
-        # the operator: onto FD1 (here: a move), Align, Record -- run by the waiting worker
+        from pygantry import jobs                        # an agent starts helping (2026-12-04) ...
+        j = jobs.Job("snapshot", {})
+        app.jobboard.pending.put(j)
+        app._process_jobs()
+        assert until(lambda: j.state == "done") and app.help_by == "agent"
+        assert until(lambda: "AN AGENT IS HELPING" in app.op_lbl.cget("text"))
+        assert app.op_take_btn.cget("state") == "normal"
+        # ... the operator takes over: onto FD1 (here: a move), Align, Record -- run by the waiting worker
         t = truth["FD1"]
         assert app.submit("operator move", lambda: g.travel_to(t[0] + 0.05, t[1] - 0.04, t[2]))
+        assert app.help_by == "operator" and not app._help_open()
+        j = Job()
+        app._start_job(j)                                # the operator acted: an agent's job is refused
+        assert j.state == "refused" and "operator has control" in j.error
         app.comp_step("align", 0)
         app.comp_step("record", 0)
         assert until(lambda: "FD1" in s.measured and app.op_jobs.empty())
@@ -887,6 +896,75 @@ def test_gui_operator_takes_over_when_a_fiducial_is_not_found(cfg, monkeypatch, 
         j = Job(); app._start_job(j)
         assert j.state == "refused"
         app.hand_back()
+    finally:
+        if app is not None:
+            app.release_ui()
+        root.destroy()
+
+
+def test_an_agent_helps_the_run_like_an_operator(cfg, monkeypatch, tk_root):
+    """2026-12-04: when the run asks for help (a fiducial not found), an agent's snapshot, jog, align,
+    record and hand_back run inside the waiting run, as a person's clicks. It records only what is
+    detected (no by-eye record). (The person taking over from an agent: the test above.)"""
+    import time
+    import tkinter as tk
+    from pygantry import jobs
+    from pygantry.apps import jogcam
+    g, truth = _sim(cfg, kind="LD Full hexaboard", shift=(3.0, 0.0))     # FD1 3 mm off: not in view
+    monkeypatch.setattr(jogcam, "ask_move", lambda parent, title, text, *a, **k: True)
+    root = tk.Toplevel(tk_root)
+    root.withdraw()
+    app = None
+
+    def until(cond, t=90):
+        end = time.time() + t
+        while time.time() < end and not cond():
+            root.update()
+            time.sleep(0.02)
+        return cond()
+
+    def job(kind, **params):                         # as GET/POST /jobs: picked up by the UI thread
+        j = jobs.Job(kind, params)
+        app.jobboard.pending.put(j)
+        app._process_jobs()
+        assert until(lambda: j.state in ("done", "failed", "refused")), (kind, j.state)
+        return j
+    try:
+        app = jogcam.JogCamApp(root, g, allow_live=True)
+        app.cal = _cal()
+        app.jobboard.enabled = True
+        app.comp_kind.set("LD Full hexaboard"); app.comp_tray.set("1"); app.comp_slot.set("1")
+        app.show_comp()
+        s = app._comp_session()
+        s.feature = SIM_FEATURE
+        app.measure_comp()
+        assert until(lambda: app.op_waiting), "the run did not ask for help"
+        assert app._help_open() and app.help_ctx["fiducial"] == "FD1"
+        assert until(lambda: app._status_cache.get("operator_control", {}).get("agent_may_help"))
+        assert job("home").state == "refused"                         # only the help steps
+        j = job("record")                                             # not on the crosshair: no record by eye
+        assert j.state == "failed" and "FD1" not in s.measured and app.op_waiting
+        assert app.help_by == "agent" and until(lambda: "AN AGENT IS HELPING" in app.op_lbl.cget("text"))
+        assert job("snapshot").state == "done"
+        t = truth["FD1"]
+        for _ in range(6):                                            # jogs of at most 1 mm onto FD1
+            p = g.positions()
+            dx, dy = t[0] + 0.05 - p["x"], t[1] - 0.04 - p["y"]
+            d = math.hypot(dx, dy)
+            if d < 0.01:
+                break
+            f = min(1.0, 0.95 / d)
+            j = job("jog", dx=dx * f, dy=dy * f)
+            assert j.state == "done", j.error
+        assert job("align").state == "done"
+        j = job("record")
+        assert j.state == "done" and "FD1" in s.measured, j.error
+        j = job("hand_back")
+        assert j.state == "done" and '"FD1"' in j.result
+        assert until(lambda: not app.busy)
+        assert set(s.measured) == set(s.NAMES) and s.result is not None
+        assert abs(s.measured["FD1"][0] - t[0]) < 0.01 and abs(s.measured["FD1"][1] - t[1]) < 0.01
+        assert not app.op_control.is_set() and app.help_ctx is None
     finally:
         if app is not None:
             app.release_ui()

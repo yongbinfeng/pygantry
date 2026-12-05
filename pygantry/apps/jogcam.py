@@ -167,7 +167,9 @@ def ask_id(parent, title, text, image, on_done, value="", opened=None):
 # remote jobs handled by JogCamApp._job_<name> (the small steps for an agent)
 AGENT_JOBS = ("webcam_snapshot", "webcam_focus", "webcam_calibrate", "webcam_reference", "webcam_locate", "press", "read_gui", "answer", "home", "dispense", "vacuum_hold", "valve", "all_valves_off", "snapshot", "jog", "jog_z", "align", "record",
               "read_id", "set_sensor_id", "read_hexaboard_id", "set_hexaboard_id", "teach_part_model",
-              "webcam_refit")
+              "webcam_refit", "hand_back", "stop_run")
+# an agent's help when the run asks for it (a fiducial not found), as a person's clicks (2026-12-04)
+HELP_JOBS = ("snapshot", "jog", "jog_z", "align", "record", "hand_back", "stop_run")
 
 LIGHT, GREEN, GRAY = chr(0x25CF), "#1aaa1a", "#c4c4c4"
 ORANGE = "#f08000"
@@ -284,10 +286,13 @@ class JogCamApp:
         self.jobs = queue.Queue()
         # the operator's control (2026-11-24): Take control pauses a measurement at its next step
         # (and a fiducial not found hands it over by itself); the operator's own actions then run
-        # in the waiting worker; Hand back goes on. Remote jobs are refused meanwhile.
+        # in the waiting worker; Hand back goes on. Remote jobs are refused meanwhile, except an
+        # agent's help (HELP_JOBS) while the program asks and the person has not taken it over.
         self.op_control = threading.Event()
         self.op_reason = ""
         self.op_waiting = False                # a worker waits at a checkpoint (_op_wait)
+        self.help_ctx = None                   # the program asks for help: {"session", "fiducial"}
+        self.help_by = None                    # who helps: None (open), "operator" or "agent"
         self.op_stop = False                   # Stop run pressed while it waited
         self.op_jobs = queue.Queue()
         self.messages = queue.Queue()          # worker/camera threads -> UI thread
@@ -382,6 +387,22 @@ class JogCamApp:
         leftc.rowconfigure(1, weight=1)
         stf = ttk.Frame(leftc, padding=(6, 2, 0, 2))
         stf.grid(row=0, column=0, sticky="ew")
+        # the 4 axes in boxes at the top left (operator 2026-12-04: more visible; soft colours, not
+        # too big); under each value: enabled / homed (orange when not)
+        axf = tk.Frame(stf)
+        axf.pack(anchor="w", pady=(0, 3))
+        self.axis_box = {}
+        bg = self.AXIS_BG
+        for k in ("x", "y", "z", "u"):
+            b = tk.Frame(axf, bg=bg, padx=6, pady=1, highlightthickness=1, highlightbackground="#b8c7d8")
+            b.pack(side="left", padx=(0, 5))
+            tk.Label(b, text=k.upper(), bg=bg, fg="#3a6ea5", font=("Segoe UI", 10, "bold")).grid(
+                row=0, column=0, rowspan=2, padx=(0, 4))
+            v = tk.Label(b, text="-", bg=bg, fg="#1a1a1a", font=("Consolas", 12, "bold"), width=10, anchor="e")
+            v.grid(row=0, column=1, sticky="e")
+            s = tk.Label(b, text="", bg=bg, fg="#7a7a7a", font=("Segoe UI", 7))
+            s.grid(row=1, column=1, sticky="e")
+            self.axis_box[k] = (v, s)
         self.step_lbl = tk.Label(stf, text="Idle", font=("Segoe UI", 10, "bold"), anchor="w", justify="left",
                                  padx=6, pady=2, bg=self.STEP_COLOURS["idle"][0], fg=self.STEP_COLOURS["idle"][1])
         self.step_lbl.pack(anchor="w", fill="x", pady=(0, 2))     # the current step (_show_step)
@@ -546,8 +567,12 @@ class JogCamApp:
             tbl.pack(fill="x", pady=(4, 4))
             rows = []
             for i, n in enumerate(names):
-                nl = ttk.Label(tbl, text=n, width=width, font=("Segoe UI", 10, "bold"))
-                nl.grid(row=i, column=0, sticky="w", pady=1)
+                # the fiducial's box: the positions' colours (operator 2026-12-04: one style for
+                # fiducials, IDs and positions; _fid_state)
+                nl = self._chip(tbl, n)
+                nl.configure(width=width + 2, font=("Segoe UI", 9, "bold"))
+                self._paint_chip(nl, "off", n)
+                nl.grid(row=i, column=0, sticky="w", pady=1, padx=(0, 3))
                 for j, (txt, stp) in enumerate((("Go to", "go_to"), ("Align", "align"), ("Record", "record"),
                                                 ("Clear", "clear"))):
                     ttk.Button(tbl, text=txt, width=7 if stp != "clear" else 6,
@@ -591,6 +616,7 @@ class JogCamApp:
         tnames = tray.TraySession.NAMES
         rows = step_rows(tf_, tnames, lambda stp, k: self.tray_step(stp, tnames[k]), width=4)
         self.tray_rec = {n: rec for n, (_, rec) in zip(tnames, rows)}
+        self.tray_chips = {n: nl for n, (nl, _) in zip(tnames, rows)}
         row = ttk.Frame(tf_); row.pack(fill="x", pady=(2, 0))
         self.tray_finish = ttk.Button(row, text="Finish & save", width=16,
                                       command=lambda: self.tray_step("compute", None))
@@ -632,19 +658,27 @@ class JogCamApp:
         row.columnconfigure(6, weight=1)
         ttk.Button(row, text="Measure all (auto)", width=-18, command=self.measure_comp).grid(row=0, column=7,
                                                                                          sticky="e")
-        # the part's ID (silicon: its boxes; hexaboard: its label), as on the DB record tab
-        self.comp_id_lbl = ttk.Label(cf, font=("Segoe UI", 10, "bold"))
-        self.comp_id_lbl.pack(anchor="w", pady=(4, 0))
         self.comp_info = ttk.Label(cf, font=info_font)
         self.comp_info.pack(anchor="w", pady=(2, 0))
         self.comp_rows = step_rows(cf, [""] * 4, self.comp_step)
+        # the part's ID (silicon: its boxes; hexaboard: its label), as on the DB record tab: a row
+        # under the fiducials, in their style
+        tbl = self.comp_rows[0][0].master
+        self.comp_id_chip = self._chip(tbl, "ID")
+        self.comp_id_chip.configure(width=8, font=("Segoe UI", 9, "bold"))
+        self._paint_chip(self.comp_id_chip, "off", "ID")
+        self.comp_id_chip.grid(row=4, column=0, sticky="w", pady=1, padx=(0, 3))
+        ttk.Button(tbl, text="Go to", width=7, command=lambda: self.comp_point("ID")).grid(row=4, column=1, padx=1,
+                                                                                         pady=1)
+        self.comp_id_lbl = ttk.Label(tbl, font=info_font)     # in the fiducials' text column: the
+        self.comp_id_lbl.grid(row=4, column=5, sticky="w", padx=(8, 0))     # buttons' columns stay narrow
         row = ttk.Frame(cf); row.pack(fill="x", pady=(2, 0))
         self.comp_finish = ttk.Button(row, text="Finish & save", width=16,
                                       command=lambda: self.comp_step("compute", None))
         self.comp_finish.pack(side="left")              # enabled once every fiducial is recorded
         row = ttk.Frame(cf); row.pack(fill="x", pady=(6, 0))
         ttk.Label(row, text="check:").pack(side="left", padx=(0, 4))
-        for which, txt in (("center", "Go to center"), ("CH1", "Go to CH1"), ("ID", "Go to ID")):
+        for which, txt in (("center", "Go to center"), ("CH1", "Go to CH1")):     # the ID: its own row
             ttk.Button(row, text=txt, width=13, command=lambda w=which: self.comp_point(w)).pack(side="left", padx=1)
         row = ttk.Frame(cf); row.pack(fill="x", pady=(2, 0))
         ttk.Label(row, text="silicon:").pack(side="left", padx=(0, 4))
@@ -730,9 +764,28 @@ class JogCamApp:
             "toggle command (DI). If the unit runs on its own, Toggle sends one DI regardless of what pygantry thinks.\n"
             "ABORT (Esc) also stops glue that pygantry started.")).pack(anchor="w", pady=(6, 0))
 
-        # Pick & place page (module): PUT from its fixture -> measured component -> assembly tray
-        pp_ = ttk.Frame(self.tabs, padding=(8, 6))
-        self.tabs.add(pp_, text="Pick & place")
+        # Pick & place page (module): PUT from its fixture -> measured component -> assembly tray.
+        # At the top, every ticked position in one run, as the Dispense and Assembly tabs (operator
+        # 2026-12-04: measure the trays and parts, then PUT, part, place on each; no glue)
+        ppt = ttk.Frame(self.tabs, padding=(8, 6))
+        self.tabs.add(ppt, text="Pick & place")
+        row = ttk.Frame(ppt); row.pack(fill="x")
+        ttk.Label(row, text="the type and the positions: the Run panel above", font=("Segoe UI", 9, "bold")).pack(
+            side="left", padx=(0, 10))
+        self.pp_measure = tk.BooleanVar(value=True)
+        ttk.Checkbutton(row, text="measure the trays and parts first", variable=self.pp_measure).pack(side="left")
+        row = ttk.Frame(ppt); row.pack(fill="x", pady=(6, 0))
+        tk.Button(row, text="Pick & place all", width=16, bg="#9cc3ea", font=("Segoe UI", 10, "bold"),
+                  command=self.pp_run_all).pack(side="left", padx=1)
+        ttk.Button(row, text="Stop after step", width=15, command=self.asm_stop).pack(side="left", padx=(8, 1))
+        ttk.Label(ppt, justify="left", font=("Segoe UI", 8), text=(
+            "Runs, for every ticked position: vacuum ON -> measure the assembly trays and the parts (when ticked; "
+            "else this session's measurements)" + NL + "-> PUT, part, place on each position -> Z up and home. "
+            "No syringe, no glue (the glue: Dispense tab, or Assemble on the Assembly tab).")).pack(anchor="w",
+                                                                                                 pady=(4, 0))
+        pp_ = ttk.LabelFrame(ppt, text="One position, step by step: the Run panel's \"now working on\"",
+                             padding=(8, 4))
+        pp_.pack(fill="x", pady=(10, 0))
         # the slot, position, assembly tray and thickness: the Run panel's "now working on"
         self.pp_where = ttk.Label(pp_, font=("Segoe UI", 9, "bold"))
         self.pp_where.pack(anchor="w")
@@ -972,10 +1025,11 @@ class JogCamApp:
         # and the stop buttons (Stop after line / step, Disarm)
         busy_ok = job.kind in ("answer", "read_gui") or (
             job.kind == "press" and P.get("button") in ("dispense_stop", "asm_stop", "disarm"))
-        if self.op_control.is_set() and job.kind not in ("read_gui",):
+        helping = job.kind in HELP_JOBS and self._help_open()   # the run asks; the person isn't on it
+        if self.op_control.is_set() and job.kind not in ("read_gui",) and not helping:
             return job.fail("the operator has control (%s): wait until they Hand back" % (
                 self.op_reason or "taken"), "refused")
-        if self.busy and not busy_ok:
+        if self.busy and not busy_ok and not helping:
             return job.fail("busy: the GUI is running something (wait or ABORT)", "refused")
         self.say("remote job %d: %s %s" % (job.id, job.kind, json.dumps(P)))
         if job.kind == "measure_tray":
@@ -1151,6 +1205,7 @@ class JogCamApp:
             "pp_show": (lambda P: self.pp_show(), ()),
             "pp_step": (lambda P: self.pp_step(P["which"]), ("which",)),
             "pp_vacuum": (lambda P: self.comp_vacuum_on("pp"), ()),
+            "pp_all": (lambda P: self.pp_run_all(), ()),
             "asm_show": (lambda P: self.asm_show(), ()),
             "asm_run": (lambda P: self.asm_run(), ()),
             "asm_stop": (lambda P: self.asm_stop(), ()),
@@ -1398,8 +1453,31 @@ class JogCamApp:
             raise ValueError("fiducial must be one of %s" % ", ".join(s.NAMES))
         return s, name
 
+    def _help_target(self, P):
+        """Helping the run: the part it waits on, and the fiducial (default: the one it asks for)."""
+        s, name = self.help_ctx["session"], P.get("fiducial") or self.help_ctx["fiducial"]
+        if name not in s.NAMES:
+            raise ValueError("fiducial must be one of %s" % ", ".join(s.NAMES))
+        return s, name
+
+    def _job_hand_back(self, job, P):
+        """Helping the run: Hand back, as the button (a step running finishes first)."""
+        if not self._help_open() or not self.op_jobs.empty():
+            raise ValueError("no run waits for an agent's help, or a step is still queued")
+        s = self.help_ctx["session"]
+        self.hand_back()
+        job.done(json.dumps({"handed_back": True, "part": s.label,
+                             "recorded": sorted(n for n in s.NAMES if n in s.measured)}))
+
+    def _job_stop_run(self, job, P):
+        """Helping the run: Stop run, as the button."""
+        if not self._help_open():
+            raise ValueError("no run waits for an agent's help")
+        self.op_stop_run()
+        job.done(json.dumps({"stopped": True}))
+
     def _job_align(self, job, P):
-        s, name = self._job_component(P)
+        s, name = self._help_target(P) if self._help_open() else self._job_component(P)
         focus = str(P.get("focus", "true")).strip().lower() not in ("0", "false", "no", "off")
 
         def run():
@@ -1410,10 +1488,12 @@ class JogCamApp:
         self.submit("%s align %s (remote)" % (s.label, name), run)
 
     def _job_record(self, job, P):
-        s, name = self._job_component(P)
+        helping = self._help_open()
+        s, name = self._help_target(P) if helping else self._job_component(P)
 
         def run():
-            m = self._record(s, name)
+            # helping the run, an agent records only what the camera detects, never by eye
+            m = s.record(self.g, name, strict=True) if helping else self._record(s, name)
             return json.dumps({"fiducial": name, "recorded": [round(v, 4) for v in m],
                                "missing": s.missing()})
         self._job_ctx = job
@@ -1547,9 +1627,16 @@ class JogCamApp:
     def submit(self, name, fn, *args, **kw):
         job, self._job_ctx = self._job_ctx, None
         if self.busy and self.op_control.is_set() and job is None:
+            if self.help_ctx is not None and self.help_by != "operator":
+                self._help_claim("operator")            # the person acts: the help is theirs now
             self.op_jobs.put((name, fn, args, kw))      # the operator's own step while the run waits
             if not self.op_waiting:                     # (2026-11-25: was refused as "busy")
                 self.say("%s: runs as soon as the measurement pauses (it stops at its current step)" % name)
+            return True
+        if self.busy and job is not None and job.kind in HELP_JOBS and self._help_open():
+            if self.help_by != "agent":
+                self._help_claim("agent")
+            self.op_jobs.put((name, self._tracked(job, fn), args, kw))   # an agent's step, in the waiting run
             return True
         if self.busy:
             self.say("busy - wait or ABORT")
@@ -1585,6 +1672,8 @@ class JogCamApp:
 
     def _run_step(self, name, fn, args, kw):
         st = self.step_state
+        # a step inside a waiting run (the operator's or an agent's): the run's own line comes back after
+        outer = {k: st[k] for k in ("job", "text", "t", "job_t")} if st["job"] else None
         st.update(job=name, text="started", t=time.time(), job_t=time.time())
         self.g.log.info("step [%s]: started", name)
         outcome = "done"
@@ -1605,12 +1694,27 @@ class JogCamApp:
         finally:
             st.update(job=None, last="%s: %s at %s after %s" % (name, outcome, time.strftime("%H:%M:%S"),
                                                                 _mmss(time.time() - st["job_t"])))
+            if outer is not None:
+                st.update(outer)
 
     # ------------------------------------------------------------------ the operator's control
+    def _help_open(self):
+        """The run asks for help and the person has not acted: an agent may help (HELP_JOBS)."""
+        return bool(self.op_waiting and self.help_ctx is not None and self.help_by != "operator")
+
+    def _help_claim(self, who):
+        """"operator" (their first action or Take control: an agent is refused from then on) or "agent"."""
+        self.help_by = who
+        self.say("OPERATOR CONTROL: %s is helping" % ("the operator" if who == "operator" else "an agent"))
+        self.ui_calls.put(self._op_show)
+
     def take_control(self):
         """UI thread: the operator takes over. A running measurement waits at its next step (the
-        operator's jogs, Align, Record... then run there); remote jobs are refused."""
+        operator's jogs, Align, Record... then run there); remote jobs are refused. While the run
+        already waits for help, it makes the help the operator's."""
         if self.op_control.is_set():
+            if self.help_ctx is not None and self.help_by != "operator":
+                self._help_claim("operator")
             return
         self.op_reason = "taken by the operator"
         self.op_stop = False
@@ -1649,25 +1753,34 @@ class JogCamApp:
         if not hasattr(self, "op_take_btn"):
             return
         on = self.op_control.is_set()
-        self.op_take_btn.configure(state="disabled" if on else "normal", bg="#f0b040" if on else self.root.cget("bg"))
+        claimable = on and self.help_ctx is not None and self.help_by != "operator"
+        self.op_take_btn.configure(state="normal" if (not on or claimable) else "disabled",
+                                   bg="#f0b040" if on else self.root.cget("bg"))
         self.op_back_btn.configure(state="normal" if on else "disabled")
         self.op_stop_btn.configure(state="normal" if on and self.op_waiting else "disabled")
         if not on:
             self.op_lbl.configure(text="")
+        elif self.op_waiting and self.help_by == "agent":
+            self.op_lbl.configure(text="AN AGENT IS HELPING - the run waits: %s (Take control to take over)"
+                                  % self.op_reason)
         elif self.op_waiting:
             self.op_lbl.configure(text="YOU HAVE CONTROL - the run waits: %s" % self.op_reason)
         else:
             self.op_lbl.configure(text="YOU HAVE CONTROL%s" % (
                 " - the run will wait at its next step" if self.busy else " - remote jobs refused"))
 
-    def _op_wait(self, why=None, select=None):
+    def _op_wait(self, why=None, select=None, help_for=None):
         """Worker, at a safe point of a measurement: if the operator has control (Take control), or
         `why` (the program needs them: e.g. a fiducial not found), wait here, running the
         operator's own actions, until Hand back. select: a UI-thread call that shows the part on
-        its tab. Returns True when it waited. Stop run: StepError."""
+        its tab. help_for (session, fiducial): what the program asks help with; an agent may help
+        then (HELP_JOBS, on that session) until the person acts. Returns True when it waited.
+        Stop run: StepError."""
         if why:
             self.op_reason = why
             self.op_stop = False
+            if help_for is not None:
+                self.help_ctx, self.help_by = {"session": help_for[0], "fiducial": help_for[1]}, None
             self.op_control.set()
             self.say("OPERATOR CONTROL: %s" % why)
         if not self.op_control.is_set():
@@ -1689,6 +1802,7 @@ class JogCamApp:
                 self._run_step(*item)
         finally:
             self.op_waiting = False
+            self.help_ctx, self.help_by = None, None
             self.ui_calls.put(self._op_show)
         if self.op_stop:
             self.op_stop = False
@@ -1707,7 +1821,7 @@ class JogCamApp:
             if self.g.dry_run:
                 raise
             self._op_wait(why="%s %s: %s -- find it (jog, Align), Record it, then Hand back" % (s.label, name, e),
-                          select=select)
+                          select=select, help_for=(s, name))
         if name in s.measured:
             return False
         self._after_hand_back(s, name)            # handed back without recording: try once more
@@ -1839,6 +1953,8 @@ class JogCamApp:
             for lbl in (getattr(self, "disp_clock", None),):
                 if lbl is not None:
                     lbl.configure(text=text)
+
+    AXIS_BG = "#eef3f8"         # the axes' boxes (operator 2026-12-04: soft, not black)
 
     # the glue's positions (operator 2026-12-03): dispensed green, being dispensed flashing green,
     # to dispense blue (ticked in the Run panel, or waiting in this run), stopped orange, not in it grey
@@ -1980,11 +2096,17 @@ class JogCamApp:
             self.mode.configure(text="LIVE, not armed", bg="#f0e040", fg="black")
         pos = g.positions()
         st = g.status()
-        # two lines above the camera view: the 4 axes, then interlocks and calibration
-        cells = ["%s %10.4f %s %-5s" % (k.upper(), pos.get(k, float("nan")),
-                                       "EN" if st[k].enabled else "--", "HOMED" if st[k].homed else "-")
-                 for k in ("x", "y", "z", "u") if k in st]
-        lines = ["   ".join(cells)]
+        # above the camera view: the 4 axes' boxes, then interlocks and calibration
+        for k, (v, s) in getattr(self, "axis_box", {}).items():
+            ok = k in st and st[k].enabled and st[k].homed
+            text = "%.4f" % pos.get(k, float("nan"))
+            state = ("enabled" if st[k].enabled else "NOT enabled") + "  " + ("homed" if st[k].homed else "NOT homed") \
+                if k in st else "no axis"
+            if v.cget("text") != text:
+                v.configure(text=text)
+            if s.cget("text") != state:
+                s.configure(text=state, fg="#7a7a7a" if ok else "#c06000")
+        lines = []
         comp = "?"
         if self.io_state and self.io_state[1]:
             v = self.io_state[1].get(g.cfg.compression_sensor)
@@ -2003,7 +2125,8 @@ class JogCamApp:
         self._status_cache = {
             "mode": self.mode.cget("text"), "dry_run": g.dry_run, "armed": g.armed, "busy": self.busy,
             "operator_control": {"on": self.op_control.is_set(), "waiting": self.op_waiting,
-                                 "reason": self.op_reason if self.op_control.is_set() else ""},
+                                 "reason": self.op_reason if self.op_control.is_set() else "",
+                                 "agent_may_help": self._help_open(), "helped_by": self.help_by},
             "safe_mode": self.safe_mode,
             "step": dict(self.step_state.get("status") or {}),   # the status line: state, text, job, seconds
             "positions": {k: pos.get(k) for k in ("x", "y", "z", "u")}, "compression": comp,
@@ -2389,10 +2512,38 @@ class JogCamApp:
         self.session.cal = self.cal
         return self.session
 
+    def _fid_state(self, s, name):
+        """A fiducial's (or "ID": the part's ID) box, in the positions' colours (operator 2026-12-04):
+        green recorded (read), flashing green measured now, orange the run waits for help with it,
+        blue still to do, grey no part."""
+        if s is None:
+            return "off"
+        if name == "ID":
+            key = "hexaboard_id" if "hexaboard" in str(s.kind).lower() else "sensor_id"
+            done = bool(s.result and (s.result.get(key) or {}).get("id"))
+        else:
+            done = name in s.measured
+        if done:
+            return "done"
+        ctx = self.help_ctx
+        if self.op_waiting and ctx is not None and ctx["session"] is s and ctx["fiducial"] == name:
+            return "stopped"
+        if self.measuring is s and getattr(s, "now_fid", None) == name:
+            return "busy" if int(time.time() * 2) % 2 == 0 else "busy_off"
+        return "todo"
+
+    def _paint_fid(self, w, s, name):
+        state = self._fid_state(s, name)
+        text = name + ("  " + chr(0x2713) if state == "done" else "")
+        if getattr(w, "page_state", None) != state or w.cget("text") != text:
+            self._paint_chip(w, state, text)
+
     def _show_tray_records(self):
         s = self.session
         for name, lbl in self.tray_rec.items():
             lbl.configure(text=self._rec_text(s, name))
+            if name in getattr(self, "tray_chips", {}):
+                self._paint_fid(self.tray_chips[name], s, name)
         self._finish_state(getattr(self, "tray_finish", None), s)
 
     def tray_step(self, step, name):
@@ -2619,6 +2770,7 @@ class JogCamApp:
             return fn(*a)
         finally:
             self.measuring = None
+            s.now_fid = None                       # the fiducial (or "ID") measured now: its box flashes
             self.ui_calls.put(self._pages_refresh)
 
     def _measure_tray_steps(self, s, save):
@@ -2634,6 +2786,7 @@ class JogCamApp:
             self._op_wait(select=sel)              # Take control pressed: wait here
             if name in s.measured:                 # recorded by the operator meanwhile
                 continue
+            s.now_fid = name
             s.go_to(self.g, name, strict=True)
             if self._align_or_operator(s, name, sel):
                 s.record(self.g, name, strict=True)
@@ -3493,8 +3646,11 @@ class JogCamApp:
             for k, v in (("slot", slot), ("pos", pos)) + ((("ass_tray_id", tid),) if src == "db" else ()):
                 if v not in (None, ""):
                     self.dbv[k].set(str(v))
-        # Component tab: the part of the assembly type, at the position, on a tray of the slot
-        kind = assembly.COMPONENT_KIND.get(typ) if typ else None
+        # Component tab: the part of the assembly type, at the position, on a tray of the slot; with
+        # no type passed on (a restart: the last run loaded), the Run panel's (operator 2026-12-04:
+        # module -> hexaboard, protomodule -> silicon, not chosen by hand)
+        run_typ = self.run_type.get() if key is None and hasattr(self, "run_type") else None
+        kind = assembly.COMPONENT_KIND.get(typ or run_typ or "")
         if kind:
             self.comp_kind.set(kind)
         if pos in ("1", "2"):
@@ -3617,27 +3773,38 @@ class JogCamApp:
         self.asm_stop_flag = True
         self.say("assembly: will stop before the next step (or glue line)")
 
-    def asm_run(self):
+    def pp_run_all(self):
+        """Pick & place tab: "Pick & place all" (operator 2026-12-04): the Assembly run without the
+        glue, on every position ticked in the Run panel: vacuum ON, measure the trays and the parts
+        (when ticked), PUT, part, place on each, home."""
+        self.asm_run(glue=False)
+
+    def asm_run(self, glue=True):
         """Assemble every ticked position (operator 2026-11-24): vacuum ON, measure the assembly
         trays and the parts (when ticked), then assembly.run_many: Secure syringe, the glue on
-        every position, Remove syringe, pick and place on every position, home."""
+        every position, Remove syringe, pick and place on every position, home. glue=False: the
+        Pick & place tab's run (its own "measure first" tick; no syringe, no glue)."""
+        what = "assembly" if glue else "pick and place"
         try:
             typ, targets, clear, measure = self._asm_settings()
+            if not glue:
+                measure = bool(self.pp_measure.get())
             start_z = self._asm_start_z()
             if not measure:
                 self._asm_plans(typ, targets, clear)            # everything measured in this session
         except ValueError:
-            self.say("assembly: a start Z (Pick & place tab) must be a number or blank")
+            self.say("%s: a start Z (Pick & place tab) must be a number or blank" % what)
             return
         except Exception as e:
-            self.say("assembly: %s" % e)
-            self.asm_info.configure(text=str(e))
+            self.say("%s: %s" % (what, e))
+            (self.asm_info if glue else self.pp_info).configure(text=str(e))
             return
-        if self.g.dispenser is None and not self.g.dry_run:
+        if glue and self.g.dispenser is None and not self.g.dry_run:
             self.say("assembly: the dispenser is NOT CONNECTED (COM port busy at start): restart pygantry "
                      "with LabVIEW closed")
             return
-        self.asm_info.configure(text=self._asm_text())
+        if glue:
+            self.asm_info.configure(text=self._asm_text())
         self.asm_stop_flag = False
         ask = lambda title, text: self._ask_from_worker(title, text, ok_text="OK")
         checklist = self.safe_mode                 # the before-glue checklist: safe mode only (2026-11-17)
@@ -3646,12 +3813,13 @@ class JogCamApp:
         parts = [self._asm_part(typ, t) for t in targets]
         names = ", ".join("slot %d pos %d" % (t["slot"], t["pos"]) for t in targets)
 
-        def stopped(what):
+        def stopped(step):
             if self.asm_stop_flag:
-                raise assembly.AssemblyError("stopped by the operator before %s (no glue yet)" % what)
+                raise assembly.AssemblyError("stopped by the operator before %s%s" % (step, " (no glue yet)" if glue
+                                                                                      else ""))
 
         def run():
-            self.env_at_start("assembly")
+            self.env_at_start(what)
             begin, env = datetime.datetime.now(), self.env_last
             self.ui_calls.put(lambda: self._db_auto(begin=begin, env=env))
             if measure:
@@ -3663,18 +3831,18 @@ class JogCamApp:
                                              kind=assembly.COMPONENT_KIND.get(typ))
                 for tid in sorted({t["tray"] for t in targets}):
                     stopped("measuring tray %s" % tid)
-                    self.say("assembly: measuring assembly tray %s" % tid)
+                    self.say("%s: measuring assembly tray %s" % (what, tid))
                     self._measure_tray_work(self._tray_session_id(tid), save)
                 for t, s in zip(targets, parts):
                     stopped("measuring %s" % s.label)
-                    self.say("assembly: measuring %s (slot %d pos %d)" % (s.label, t["slot"], t["pos"]))
+                    self.say("%s: measuring %s (slot %d pos %d)" % (what, s.label, t["slot"], t["pos"]))
                     self._measure_comp_work(s, save, axis)
             plans = self._asm_plans(typ, targets, clear)
             for p in plans:
                 for w in p["selection"]["warnings"]:
-                    self.say("assembly: WARNING %s: %s" % (assembly.where(p), w))
+                    self.say("%s: WARNING %s: %s" % (what, assembly.where(p), w))
             r = assembly.run_many(self.g, plans, say=self.say, ask=ask, stop=lambda: self.asm_stop_flag,
-                                  start_z=start_z, checklist=checklist)
+                                  start_z=start_z, checklist=checklist, glue=glue)
             end = datetime.datetime.now()
             done = [(p, x) for p, x in zip(plans, r["positions"]) if not x["skipped"]]
             self.asm_last_all = [{"type": typ, "slot": x["slot"], "pos": x["pos"], "tray": p["tray"],
@@ -3688,10 +3856,12 @@ class JogCamApp:
                     out.append("%s SKIPPED" % assembly.where(p))
                 else:
                     c = x["contact"]
-                    out.append("%s: contacts PUT %.3f, part %.3f, place %.3f; placed %.0f s after its glue"
-                               % (assembly.where(p), c["put"], c["part"], c["place"], x["glue_to_place_s"]))
+                    out.append("%s: contacts PUT %.3f, part %.3f, place %.3f%s"
+                               % (assembly.where(p), c["put"], c["part"], c["place"],
+                                  "" if x["glue_to_place_s"] is None else
+                                  "; placed %.0f s after its glue" % x["glue_to_place_s"]))
             return "; ".join(out)
-        self.submit("assembly %s" % names, run)
+        self.submit("%s %s" % (what, names), run)
 
     # ------------------------------------------------------------------ DB record (parts database)
     def _process_ui_calls(self):
@@ -4283,8 +4453,9 @@ class JogCamApp:
         self._job_ctx = job
         self.webcam_calibrate(P.get("tray"), fid)
 
-    # the pages' order (operator 2026-12-03: the most used first): the rest after, as built
-    TAB_ORDER = ("Assembly", "DB record", "Assembly tray", "Component", "Dispense")
+    # the pages' order (operator 2026-12-03: the most used first; 2026-12-04: the runs first, then
+    # the detailed pages): the rest after, as built
+    TAB_ORDER = ("Assembly", "DB record", "Dispense", "Pick & place", "Assembly tray", "Component", "Vacuum")
 
     def _order_tabs(self):
         tabs = {self.tabs.tab(t, "text"): t for t in self.tabs.tabs()}
@@ -4784,13 +4955,14 @@ class JogCamApp:
     def _comp_id_text(self, s):
         """The Component tab's ID line (operator 2026-12-04: the IDs were on the DB record tab only):
         the part measured in this session, else its last record's, with that record's time (a new
-        part may sit there now)."""
+        part may sit there now). As the fiducials' rows (operator 2026-12-04: the box says "ID"):
+        "rec" read in this session, "last" the last record's."""
         if s is None:
             return ""
-        key, what = ("hexaboard_id", "hexaboard ID") if "hexaboard" in str(s.kind).lower() else ("sensor_id", "silicon ID")
+        key = "hexaboard_id" if "hexaboard" in str(s.kind).lower() else "sensor_id"
         if s.result:
             v = (s.result.get(key) or {}).get("id")
-            return "%s: %s" % (what, v) if v else "%s: not read yet" % what
+            return "rec  %s" % v if v else "not read yet"
         c = getattr(s, "id_last_text", None)
         if c is None:                                 # read once per session (this runs every tick)
             try:
@@ -4798,20 +4970,22 @@ class JogCamApp:
             except Exception:
                 last = None
             v = ((last or {}).get(key) or {}).get("id")
-            c = ("%s: %s  (last record, %s; not measured in this session)" % (what, v, last.get("time", "?"))
-                 if v else "%s: none yet (not measured in this session)" % what)
+            c = ("last %s  (%s; not measured in this session)" % (v, str(last.get("time", "?")).replace("T", " ")[:16])
+                 if v else "none yet (not measured in this session)")
             s.id_last_text = c
         return c
 
     def _show_comp_records(self):
         s = self.comp_session
-        for (_, rec), n in zip(self.comp_rows, components.TYPES[self.comp_kind.get()]["names"]):
+        for (chip, rec), n in zip(self.comp_rows, components.TYPES[self.comp_kind.get()]["names"]):
             rec.configure(text=self._rec_text(s, n))
+            self._paint_fid(chip, s, n)
         lbl = getattr(self, "comp_id_lbl", None)
         if lbl is not None:
             t = self._comp_id_text(s)
             if str(lbl.cget("text")) != t:
-                lbl.configure(text=t, foreground="#1a5a1a" if s is not None and s.result else "#606060")
+                lbl.configure(text=t, foreground="black" if s is not None and s.result else "#606060")
+            self._paint_fid(self.comp_id_chip, s, "ID")
         self._finish_state(getattr(self, "comp_finish", None), s)
         lbl = getattr(self, "comp_check_lbl", None)
         if lbl is not None:
@@ -4940,13 +5114,14 @@ class JogCamApp:
             self._op_wait(why="%s: %s; its outline's guess can be mm off. Find %s with the microscope (Go to, jog, "
                               "Align), Record it, then Hand back" % (s.label, s.webcam_unconfirmed,
                                                                      first[0] if first else "the first fiducial"),
-                          select=lambda: self._op_select_comp(s))
+                          select=lambda: self._op_select_comp(s), help_for=(s, first[0] if first else None))
         sel = lambda: self._op_select_comp(s)
         s.interrupt = self.op_control.is_set          # Take control stops a look-around (2026-11-25)
         for name in todo:
             self._op_wait(select=sel)              # Take control pressed: wait here
             if name in s.measured:                 # recorded by the operator meanwhile
                 continue
+            s.now_fid = name
             s.go_to(self.g, name, strict=True)
             try:
                 s.align(self.g, name)
@@ -4955,7 +5130,7 @@ class JogCamApp:
                 if self.g.dry_run:
                     raise
                 self._op_wait(why="%s %s: %s -- find it (jog, Align), Record it, then Hand back"
-                              % (s.label, name, e), select=sel)
+                              % (s.label, name, e), select=sel, help_for=(s, name))
                 if name in s.measured:
                     continue
                 self._after_hand_back(s, name)
@@ -4967,6 +5142,7 @@ class JogCamApp:
         if s.result is not None and save:
             out = "%s; %s" % (out, self._webcam_reference(s))
             if s.kind in hbcode.LABEL:
+                s.now_fid = "ID"
                 out = "%s; %s" % (out, self._hexaboard_id(s))   # its label's ID (operator 2026-11-24)
         return out
 
@@ -5011,6 +5187,7 @@ class JogCamApp:
             s.result = None
             raise
         ch1 = self._ch1_check_run(s)
+        s.now_fid = "ID"
         sid = self._read_id(s.result, axis, auto=True)
         return "center check OK; %s; sensor ID %s" % ("CH1 check OK" if ch1 else "no CH1 check", sid)
 

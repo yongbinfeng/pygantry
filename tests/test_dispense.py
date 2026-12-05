@@ -408,12 +408,13 @@ def test_gui_dispense_tab(cfg, monkeypatch, tk_root):
         assert "dispense slot 1 pos 2 GLUE: done" in log, log
         assert len([c for c in g.dispenser.t.commands if c.startswith("DI")]) == 52
         assert asked[:3] == ["Secure syringe: tray 3 syringe spot", "Secure syringe", "Dispense GLUE: Module LD Full, tray 3 pos 2"]
-        # the end: back to the syringe spot, 5 mm up, for Remove syringe (operator 2026-11-24), then Z up
+        # the end: over the syringe spot for Remove syringe (operator 2026-11-24), at the travel
+        # height: no lowering (operator 2026-12-04: the height matters for Secure syringe only)
         assert asked[-2:] == ["Remove syringe: tray 3 syringe spot", "Remove syringe"]
         assert (g.positions()["x"], g.positions()["y"]) == pytest.approx((x, y))
         assert g.positions()["z"] == pytest.approx(cfg.travel_z)
-        assert any(e[0] == "move_abs" and e[1].get("Z") == pytest.approx(z + cfg.z_up_sign * dispense.REMOVE_ABOVE_MM)
-                   for e in g.motion.history)
+        assert not any(e[0] == "move_abs" and e[1].get("Z") == pytest.approx(z + cfg.z_up_sign * 5.0)
+                       for e in g.motion.history)
         # two positions in one run (operator 2026-11-24): measure the tray first, Secure syringe
         # once, the glue on both, Remove syringe once
         measured = []

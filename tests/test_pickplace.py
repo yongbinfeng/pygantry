@@ -476,7 +476,8 @@ def test_hold_component_turns_the_vacuum_on_and_checks_the_seal(cfg, monkeypatch
 
 def test_silicon_pick_up_stops_for_the_o_ring_check(cfg, fast):
     """Operator 2026-12-04: after picking up a silicon, the part hanging on the head, the operator
-    confirms the o-ring is placed correctly (a hexaboard's stop is Remove Paper)."""
+    confirms the o-ring is placed correctly; a hexaboard's stop, Remove Paper, asks for the o-ring
+    too (a badly placed o-ring keeps the place from sealing)."""
     for part, want in ((SI, "Check o-ring"), (HB, "Remove Paper")):
         g, w = _sim(cfg)
         g.valve(pp.region_lines(cfg, 2, 1)[0], True)
@@ -487,7 +488,8 @@ def test_silicon_pick_up_stops_for_the_o_ring_check(cfg, fast):
         pp.pick_up_component(g, part, 1, ask=lambda t, x: asked.append((t, x)) or True)
         assert [t for t, _ in asked] == [want] and g.positions()["z"] == 0.0
         assert g.io.valve_state["Tool Secondary Valve"]                 # held meanwhile
-        assert ("o-ring is placed correctly" in asked[0][1]) == (part is SI)
+        assert "o-ring is placed correctly" in asked[0][1]
+        assert ("protective paper" in asked[0][1]) == (part is HB)
 
 
 def test_hexaboard_component_vacuum_is_not_checked(cfg, fast, monkeypatch):

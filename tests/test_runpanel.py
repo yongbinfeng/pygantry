@@ -187,7 +187,7 @@ def test_layout_ids_and_measure_buttons(app_):
     app._comp_pick((1, 1))
     s = app._comp_session()
     app._show_comp_records()
-    assert app.comp_id_lbl.cget("text") == "hexaboard ID: none yet (not measured in this session)"
+    assert app.comp_id_lbl.cget("text") == "none yet (not measured in this session)"     # its box says "ID"
     names = components.TYPES["LD Full hexaboard"]["names"]
     rec = {"kind": "LD Full hexaboard", "time": "2026-12-04T02:16:38", "measured": {n: [1.0, 2.0, 63.5] for n in names},
            "hexaboard_id": {"id": "320XLF4CQH00226"}}
@@ -198,10 +198,62 @@ def test_layout_ids_and_measure_buttons(app_):
         json.dump(rec, f)
     s.id_last_text = None
     app._show_comp_records()
-    assert app.comp_id_lbl.cget("text") == ("hexaboard ID: 320XLF4CQH00226  (last record, 2026-12-04T02:16:38; "
-                                            "not measured in this session)")
+    assert app.comp_id_lbl.cget("text") == "last 320XLF4CQH00226  (2026-12-04 02:16; not measured in this session)"
     s.result = {"kind": "LD Full hexaboard", "hexaboard_id": {"id": "320XLF4CQH00080"}}
-    assert app._comp_id_text(s) == "hexaboard ID: 320XLF4CQH00080"
+    assert app._comp_id_text(s) == "rec  320XLF4CQH00080"
     s.result = {"kind": "LD Full hexaboard"}
-    assert app._comp_id_text(s) == "hexaboard ID: not read yet"
+    assert app._comp_id_text(s) == "not read yet"
     s.result = None
+
+
+def test_status_boxes_and_the_run_type(app_):
+    """Operator 2026-12-04: the axes in boxes at the top left; the fiducials and the part's ID in
+    the positions' boxes (green recorded, flashing green measured now, orange the run waits for
+    help with it, blue to do, grey no part); the run type sets the Component tab's part, after a
+    restart too (the last run loaded, then push_defaults("pp"))."""
+    app, root, tmp = app_
+    app.run_type.set("Module LD Full")
+    app.comp_kind.set("LD Full sensor")
+    app.push_defaults("pp")                                        # as _run_load after a restart
+    assert app.comp_kind.get() == "LD Full hexaboard"
+    app.run_type.set("Protomodule LD Full"); app._run_type_changed()
+    assert app.comp_kind.get() == "LD Full sensor"
+    # the axes
+    app._update_status()
+    p = app.g.positions()
+    for k in "xyzu":
+        assert app.axis_box[k][0].cget("text") == "%.4f" % p[k]
+    # the fiducials' and the ID's boxes
+    app.run_type.set("Module LD Full"); app._run_type_changed()
+    app.tg_run["ctray"][1].set("1")
+    app._comp_pick((1, 1))
+    s = app._comp_session()
+    names = list(s.NAMES)
+    chips = {n: chip for (chip, _), n in zip(app.comp_rows, names)}
+    app._show_comp_records()
+    assert {n: c.page_state for n, c in chips.items()} == {n: "todo" for n in names}
+    assert app.comp_id_chip.page_state == "todo"
+    s.measured[names[0]] = list(s.last[names[0]])[:3]
+    app.measuring, s.now_fid = s, names[1]
+    app._show_comp_records()
+    assert chips[names[0]].page_state == "done" and chips[names[0]].cget("text") == names[0] + "  " + chr(0x2713)
+    assert chips[names[0]].cget("bg") == app.GLUE_COLOURS["done"][0]
+    assert chips[names[1]].page_state in ("busy", "busy_off") and chips[names[2]].page_state == "todo"
+    app.measuring = None
+    app.help_ctx, app.op_waiting = {"session": s, "fiducial": names[2]}, True     # the run asks for help
+    app._show_comp_records()
+    assert chips[names[2]].page_state == "stopped" and chips[names[1]].page_state == "todo"
+    app.help_ctx, app.op_waiting = None, False
+    s.result = {"kind": "LD Full hexaboard", "hexaboard_id": {"id": "320XLF4CQH00080"}}
+    app._show_comp_records()
+    assert app.comp_id_chip.page_state == "done"
+    s.result = None
+    # the assembly tray's TF / BF: the same boxes
+    t = app._tray_session()
+    app.session = t
+    t.measured["TF"] = list(t.last["TF"])[:3]
+    app._show_tray_records()
+    assert app.tray_chips["TF"].page_state == "done" and app.tray_chips["BF"].page_state == "todo"
+    app.session = None
+    app._show_tray_records()
+    assert app.tray_chips["TF"].page_state == "off"

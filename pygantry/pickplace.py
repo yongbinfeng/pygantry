@@ -558,11 +558,15 @@ def pick_up_component(g, comp_result, vacuum_position, say=None, ask=None, start
     _retract(g, straighten=False)
     # LabVIEW's Remove Paper: hexaboards (modules); a silicon sensor (protomodule) has no paper
     # (operator 2026-11-16), so its stop is the o-ring check instead (operator 2026-12-04: "for
-    # silicon, ask to confirm o-ring placed correctly"), the part hanging on the head meanwhile
+    # silicon, ask to confirm o-ring placed correctly"), the part hanging on the head meanwhile.
+    # A hexaboard's stop asks for the o-ring too (operator 2026-12-04: a badly placed o-ring keeps
+    # the place from sealing)
     if ask is not None and not g.dry_run:
         if "sensor" not in str(comp_result.get("kind", "")):
-            ask("Remove Paper", "Pick and place (LabVIEW): remove the protective paper from the hexaboard."
-                + chr(10) + "Press OK when done.")
+            ask("Remove Paper", "Pick and place: the hexaboard is held on the PUT, at the travel height."
+                + chr(10) + "1. Remove the protective paper from the hexaboard (LabVIEW's Remove Paper)."
+                + chr(10) + "2. Check that the o-ring is placed correctly where it goes down next."
+                + chr(10) + "Press OK when both are done.")
         else:
             ask("Check o-ring", "Pick and place: the silicon is held on the PUT, at the travel height."
                 + chr(10) + "Check that the o-ring is placed correctly where it goes down next."

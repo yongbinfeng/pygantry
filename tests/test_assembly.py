@@ -117,14 +117,14 @@ def test_full_assembly(cfg, fast, quick_glue):
     first_put = min(i for i, e in enumerate(hist) if e[0] == "move_abs" and set(e[1]) == {"X", "Y"}
                     and e[1]["X"] == pytest.approx(p["put"][0]))
     assert last_glue < first_put
-    # between them: the syringe spot, the tip 5 mm above the pedestal, for Remove syringe (operator 2026-11-21)
+    # between them: over the syringe spot for Remove syringe (operator 2026-11-21), at the travel
+    # height, no lowering (operator 2026-12-04)
     sx, sy, sz = p["glue"]["syringe"]
     spot = [i for i, e in enumerate(hist) if e[0] == "move_abs" and set(e[1]) == {"X", "Y"}
             and e[1]["X"] == pytest.approx(sx) and e[1]["Y"] == pytest.approx(sy)]
-    assert any(last_glue < i < first_put for i in spot)
-    z_remove = sz + cfg.z_up_sign * dispense.REMOVE_ABOVE_MM
-    assert any(last_glue < i < first_put and e[0] == "move_abs" and e[1].get("Z") == pytest.approx(z_remove)
-               for i, e in enumerate(hist))
+    i_spot = next(i for i in spot if last_glue < i < first_put)
+    assert all(e[1]["Z"] == pytest.approx(cfg.travel_z) for e in hist[i_spot:first_put]
+               if e[0] == "move_abs" and "Z" in e[1])
 
 
 def test_checklist_not_confirmed_moves_nothing(cfg, fast, quick_glue):
@@ -201,6 +201,28 @@ def test_two_positions_in_one_run(cfg, fast, quick_glue):
         assembly.check_many([plans[0], plans[0]])
 
 
+def test_pick_and_place_all_without_glue(cfg, fast, quick_glue):
+    """Operator 2026-12-04 (the Pick & place tab's "Pick & place all"): every position's PUT, part,
+    place in one run, as an assembly without Secure syringe, the glue and Remove syringe."""
+    g, w = _sim(cfg)
+    plans = [assembly.plan(TRAY3, HB, "Module LD Full", 1, 1, 0.3),
+             assembly.plan(TRAY3, HB2, "Module LD Full", 1, 2, 0.3)]
+    physics_many(g, w, plans)
+    asked = []
+    r = assembly.run_many(g, plans, ask=lambda t, x: asked.append(t) or True, glue=False)
+    assert asked == ["Pick and place: before starting", "Remove Paper", "Remove Paper", "Assembly done"]
+    assert [(x["slot"], x["pos"], x["skipped"], x["glue_to_place_s"]) for x in r["positions"]] == [
+        (1, 1, False, None), (1, 2, False, None)]
+    assert not [c for c in g.dispenser.t.commands if c.startswith("DI")]          # no glue
+    sx, sy, _ = plans[0]["glue"]["syringe"]
+    assert not any(e[0] == "move_abs" and set(e[1]) == {"X", "Y"} and e[1]["X"] == pytest.approx(sx)
+                   and e[1]["Y"] == pytest.approx(sy) for e in g.motion.history)  # never to the syringe spot
+    for p in plans:                                               # both o-rings hold their PUT
+        ring, _ = pp.region_lines(cfg, 1, p["selection"]["ring_line"])
+        assert g.io.valve_state[ring]
+    assert all(st.homed for st in g.status().values())
+
+
 def test_failed_position_can_be_skipped(cfg, fast, quick_glue, monkeypatch):
     """A pick and place that fails after the glue, with nothing held by the head: Retry (no),
     Skip (yes) goes on with the next position."""
@@ -274,8 +296,8 @@ def test_gui_assembly_tab(cfg, fast, quick_glue, monkeypatch, tk_root):
             app._drain_messages()
             return app.msg.get("1.0", "end")
 
-        assert [app.tabs.tab(i, "text") for i in range(5)] == [
-            "Assembly", "DB record", "Assembly tray", "Component", "Dispense"]
+        assert [app.tabs.tab(i, "text") for i in range(7)] == [
+            "Assembly", "DB record", "Dispense", "Pick & place", "Assembly tray", "Component", "Vacuum"]
         assert "Dispenser" not in [app.tabs.tab(i, "text") for i in range(len(app.tabs.tabs()))]
         tg = app.tg_asm
         assert [k for k, v in tg["use"].items() if v.get()] == [(1, 1)]       # slot 1 pos 1 ticked
@@ -327,6 +349,15 @@ def test_gui_assembly_tab(cfg, fast, quick_glue, monkeypatch, tk_root):
         assert {app._glue_states()[(1, 1)] for _ in range(1)} <= {"busy", "busy_off"}
         g.glue_positions[(1, 1)] = "done"
         assert "assembly slot 1 pos 1: done" in log()
+        # Pick & place all (operator 2026-12-04): measure the tray and the part, then PUT, part,
+        # place on every ticked position; no glue, no syringe
+        del events[:]
+        del asked[:]
+        app.pp_measure.set(True)
+        app.pp_run_all(); wait_idle()
+        assert events == ["tray 3", "part 1 0"], (events, log())
+        assert "pick and place slot 1 pos 1: done -> slot 1 pos 1 (tray 3): contacts PUT" in log(), log()
+        assert "Pick and place: before starting" in asked and not [a for a in asked if "yringe" in a or "GLUE" in a]
         # Measure all trays / positions (operator 2026-12-03): every ticked position's tray and part,
         # one that fails reported and the next one measured; no glue
         del events[:]

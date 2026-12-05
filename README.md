@@ -86,27 +86,32 @@ Then **Go live**, **Arm**, **Enable** and **Home** (Z first, then X, U and Y tog
   checklist asks in safe mode only.
 - **Taking over.** **Take control** makes a running Measure all wait at its next fiducial.
   The operator jogs, aligns and records, then presses **Hand back** or **Stop run**. A fiducial
-  the program can't find hands control over by itself. Take control doesn't pause the glue or
-  a pick and place: use ABORT there.
+  the program can't find hands control over by itself, and then an agent may help too (see Job
+  interface) until the operator does anything; Take control takes over from an agent. Take
+  control doesn't pause the glue or a pick and place: use ABORT there.
 - **Vacuum is never turned off automatically.** Closing the GUI with a valve ON asks: all off,
   leave them ON, or stay open.
 - **Logging.** Every move, valve, question, answer and error goes to `logs/<date>.log`.
 
 ## The GUI
 
-- **Left:** the microscope view (crosshair, detection, the fiducial's guide circle), the
-  status line above it, the messages below.
+- **Left:** X, Y, Z, U in boxes at the top (orange note when an axis isn't enabled or homed),
+  the status line, the microscope view (crosshair, detection, the fiducial's guide circle),
+  the messages below.
 - **Status line:** what the running job does now and for how long. Blue while it works, amber
   after 45 s on one step, orange while it waits for the operator, grey when idle (with the last
   job's outcome). The same goes to the log and to agents (`GET /status`, `"step"`).
-- **Right:** mode, ABORT, the position, the Move panel (jog, go to, U), the Fiducials box
+- **Right:** mode, ABORT, the Move panel (jog, go to, U), the Fiducials box
   (Detect, Center, Focus, Calibrate, Record), and the webcam's picture in the top-right corner.
 - **The Run panel** chooses the run: the type (Module or Protomodule LD Full), each table
   slot's assembly tray and component tray, the positions used with their thickness and
-  silicon, and the position now worked on. It is kept in `out/run.json`.
-- **Tabs:** Assembly, DB record, Assembly tray, Component, Dispense, Pick & place, Vacuum.
-  Position boxes: green done, flashing green busy, blue still to do, orange stopped, grey not in
-  the run.
+  silicon, and the position now worked on. It is kept in `out/run.json`. The type also sets the
+  Component tab's part (module: hexaboard, protomodule: silicon).
+- **Tabs:** the runs first (Assembly, DB record, Dispense, Pick & place), then the detailed
+  pages (Assembly tray, Component, Vacuum).
+- **Boxes, one style everywhere:** positions, slots, the glue row, each fiducial (TF, BF, FD…,
+  CH…) and the part's ID. Green done, flashing green busy, blue still to do, orange stopped (a
+  fiducial: the run waits for help with it), grey not in the run.
 
 ## A full assembly run
 
@@ -124,9 +129,9 @@ controller). Room light off for the webcam. Then **Assemble (GLUE)** on the Asse
    tighten it, OK.
 4. **Glue** on every position. The Dispense tab's glue timer runs from the syringe secured to
    the last line.
-5. **Remove syringe**: take it off, OK.
+5. **Remove syringe**: the head goes over the syringe spot at the travel height; take it off, OK.
 6. **Pick and place** on every position, in the glue's order: pick up the PUT, pick up the part
-   (then Remove Paper or Check o-ring), place it. The o-ring vacuum keeps holding the PUT while
+   (then Remove Paper and the o-ring check, or Check o-ring), place it. The o-ring vacuum keeps holding the PUT while
    the glue cures.
 7. **Z up and home.** Transfer the PUT vacuum to the external pump if needed.
 
@@ -208,7 +213,9 @@ Dispense tab and the run, `dispense.py`: LabVIEW's Sensor Dispense with its prov
   **Thickness** (Run panel, no default) is what sits on the pedestal; a module also subtracts
   the **silicon** (120/200/300 µm, default 300).
 - **Secure syringe** starts every glue run (the tip on the pedestal; the thickness isn't used
-  there) and **Remove syringe** ends it (the tip 5 mm above the pedestal).
+  there) and **Remove syringe** ends it (over the same XY at the travel height, no lowering).
+- **Dispense GLUE** covers every ticked position: measure their trays (when ticked), Secure
+  syringe, the glue on each, Remove syringe.
 - **No dry run.** To test without glue, run with an empty syringe.
 - When the tip really moves and arrives, against glue ON/OFF, is measured on every run
   (`out/dispense_timing/`).
@@ -220,10 +227,14 @@ Pick & place tab and the run, `pickplace.py`. The PUT holder, component position
 assembly position always match: slot 1 uses PUT rows 1/2, component lines 1/2 and o-ring lines
 1/2; slot 2 uses 3/4.
 
+**Pick & place all** (top of the tab) does every ticked position: vacuum ON, measure the trays
+and the parts (when ticked), then PUT, part and place on each, then home. It is the assembly run
+without the syringe and the glue. Below it, one position step by step (1, 2, 3, Run 1-2-3).
+
 1. **Pick up PUT:** lower onto it until the compression sensor trips, then Tool Primary vacuum.
 2. **Pick up part:** lower onto the part, then Tool Secondary vacuum. The component tray's line
    turns off, so the part is always held by one side. Then lift slowly. A hexaboard then asks
-   **Remove Paper**; a silicon asks **Check o-ring**.
+   **Remove Paper** and to check the o-ring; a silicon asks **Check o-ring**.
 3. **Place:** lower onto the assembly position (tray corrections of the run's type), then the
    o-ring vacuum. The head lets go of the PUT and the part, and Z goes up.
 
@@ -274,6 +285,12 @@ the gantry. Jobs are refused while the GUI is busy or the operator has control.
   DB Push and Calibrate), `read_gui`, `answer` (the questions listed in `GET /status`).
 - `GET /status` (positions, valves, sensors, questions, the status line), `GET /jobs` (every
   job's parameters), `POST /abort`.
+- **Helping a run:** when a run can't find a fiducial it waits, and `GET /status`
+  `operator_control` shows `agent_may_help: true` and the reason (part and fiducial). An agent
+  may then help as a person would: `snapshot` (picture, pixel→mm), `jog` / `jog_z` towards the
+  fiducial, `align`, `record` (only what the camera detects, never by eye), then `hand_back`;
+  or `stop_run`. If it can't find the fiducial, it leaves it for the operator. Once the operator
+  does anything, the agent's jobs are refused.
 
 ```
 .venv\Scripts\python.exe scripts\gantry_job.py status
