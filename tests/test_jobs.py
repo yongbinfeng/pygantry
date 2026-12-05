@@ -157,9 +157,9 @@ def test_safe_mode_off_skips_motion_dialogs_only(cfg, fast, quick_glue, monkeypa
         _, job = app.jobboard.submit("run_assembly", params)
         _wait(app, root, job)
         assert job.state == "done", (job.error, job.messages[-5:])
-        assert set(asked) == {"Secure syringe", "Remove syringe", "Remove Paper", "Assembly done"}   # no motion dialogs;
+        assert set(asked) == {"Secure syringe", "Remove syringe", "Check o-ring", "Assembly done"}   # no motion dialogs;
         #                       no checklist either with safe mode OFF (operator 2026-11-17)
-        #                       (Pick and place: LabVIEW's Remove Paper, an operator step)
+        #                       (Pick and place: Check o-ring, an operator step)
         assert any("Pick up PUT 1 (safe mode OFF, not asked)" in m for m in job.messages)
         assert any("Place on tray 3 pos 1 (safe mode OFF" in m for m in job.messages)
         # ticked again: motions ask again

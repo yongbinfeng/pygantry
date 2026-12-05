@@ -53,7 +53,7 @@ JOBS = {
                      "for all), comp_trays (slot:component tray), thickness and silicon (one value for all, or "
                      "1:1=1.6,2:1=1.7; silicon um under a module's glue: 120/200/300, default 300), clearance (0), "
                      "measure (true: measure the trays and parts first)}",
-    "run_assembly": "Assemble (GLUE) on the Assembly tab, every position: the same parameters as plan_assembly; "
+    "run_assembly": "Assemble on the Assembly tab, every position: the same parameters as plan_assembly; "
                     "vacuum ON, measure (when measure=true), Secure syringe, glue on each, Remove syringe, pick and "
                     "place on each, home",
     "dispense": "Dispense tab: Dispense GLUE (Secure syringe first, Remove syringe last; no dry run: a test "

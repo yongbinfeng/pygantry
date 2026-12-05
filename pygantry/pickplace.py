@@ -556,21 +556,15 @@ def pick_up_component(g, comp_result, vacuum_position, say=None, ask=None, start
     # LabVIEW lifts with a slow Z ramp (ramp rate 5): the first mm slowly, then up
     g._move_now({"z": zc + _up(g) * s["lift_slow_mm"]}, speed=s["lift_slow_speed"])
     _retract(g, straighten=False)
-    # LabVIEW's Remove Paper: hexaboards (modules); a silicon sensor (protomodule) has no paper
-    # (operator 2026-11-16), so its stop is the o-ring check instead (operator 2026-12-04: "for
-    # silicon, ask to confirm o-ring placed correctly"), the part hanging on the head meanwhile.
-    # A hexaboard's stop asks for the o-ring too (operator 2026-12-04: a badly placed o-ring keeps
-    # the place from sealing)
+    # the stop with the part hanging on the head: Check o-ring, for a silicon and a hexaboard alike
+    # (operator 2026-12-04: "for silicon, ask to confirm o-ring placed correctly"; a badly placed
+    # o-ring keeps the place from sealing). LabVIEW's Remove Paper for hexaboards is gone (operator
+    # 2026-12-05: one stop, as for the silicon; no separate paper step)
     if ask is not None and not g.dry_run:
-        if "sensor" not in str(comp_result.get("kind", "")):
-            ask("Remove Paper", "Pick and place: the hexaboard is held on the PUT, at the travel height."
-                + chr(10) + "1. Remove the protective paper from the hexaboard (LabVIEW's Remove Paper)."
-                + chr(10) + "2. Check that the o-ring is placed correctly where it goes down next."
-                + chr(10) + "Press OK when both are done.")
-        else:
-            ask("Check o-ring", "Pick and place: the silicon is held on the PUT, at the travel height."
-                + chr(10) + "Check that the o-ring is placed correctly where it goes down next."
-                + chr(10) + "Press OK when done.")
+        part = "silicon" if "sensor" in str(comp_result.get("kind", "")) else "hexaboard"
+        ask("Check o-ring", "Pick and place: the %s is held on the PUT, at the travel height." % part
+            + chr(10) + "Check that the o-ring is placed correctly where it goes down next."
+            + chr(10) + "Press OK when done.")
     say("pick&place: component picked up")
     return zc
 

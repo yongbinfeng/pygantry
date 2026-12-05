@@ -85,6 +85,7 @@ def test_one_tray_measurement_for_glue_and_place():
     assert any("usually in table slot 1" in w for w in two["selection"]["warnings"])     # tray 3 in slot 2
     text = assembly.describe(p)
     assert "1 glue: 26 lines" in text and "5 home" in text
+    assert "tray corrections X " in text and "in the glue and the place" in text      # operator 2026-12-05
 
 
 def test_full_assembly(cfg, fast, quick_glue):
@@ -97,7 +98,7 @@ def test_full_assembly(cfg, fast, quick_glue):
     r = assembly.run(g, p, ask=lambda t, x: asked.append(t) or True)
     assert r["contact"]["put"] == pytest.approx(PUT_Z + 0.3, abs=TOL_LOWER)
     assert r["contact"]["place"] == pytest.approx(p["place"][2] + 0.4, abs=TOL_LOWER)
-    assert asked == ["Assembly: before the glue", "Secure syringe", "Remove syringe", "Remove Paper", "Assembly done"]
+    assert asked == ["Assembly: before the glue", "Secure syringe", "Remove syringe", "Check o-ring", "Assembly done"]
     di = [c for c in g.dispenser.t.commands if c.startswith("DI")]
     assert len(di) == 2 * 26 and not g.dispenser.t.dispensing
     ring, _ = pp.region_lines(cfg, 1, 1)
@@ -177,7 +178,7 @@ def test_two_positions_in_one_run(cfg, fast, quick_glue):
     physics_many(g, w, plans)
     asked = []
     r = assembly.run_many(g, plans, ask=lambda t, x: asked.append(t) or True)
-    assert asked == ["Assembly: before the glue", "Secure syringe", "Remove syringe", "Remove Paper", "Remove Paper",
+    assert asked == ["Assembly: before the glue", "Secure syringe", "Remove syringe", "Check o-ring", "Check o-ring",
                      "Assembly done"]
     assert [(x["slot"], x["pos"], x["skipped"]) for x in r["positions"]] == [(1, 1, False), (1, 2, False)]
     assert len([c for c in g.dispenser.t.commands if c.startswith("DI")]) == 2 * 2 * 26
@@ -210,7 +211,7 @@ def test_pick_and_place_all_without_glue(cfg, fast, quick_glue):
     physics_many(g, w, plans)
     asked = []
     r = assembly.run_many(g, plans, ask=lambda t, x: asked.append(t) or True, glue=False)
-    assert asked == ["Pick and place: before starting", "Remove Paper", "Remove Paper", "Assembly done"]
+    assert asked == ["Pick and place: before starting", "Check o-ring", "Check o-ring", "Assembly done"]
     assert [(x["slot"], x["pos"], x["skipped"], x["glue_to_place_s"]) for x in r["positions"]] == [
         (1, 1, False, None), (1, 2, False, None)]
     assert not [c for c in g.dispenser.t.commands if c.startswith("DI")]          # no glue

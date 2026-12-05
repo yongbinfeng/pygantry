@@ -316,6 +316,8 @@ def plan(tray_result, position, thickness_mm, pattern="Module LD Full", clearanc
     stack = stack_mm(thickness_mm, pattern, silicon)
     center = glue_center(tray_result, position, stack, pattern, z_up_sign, corrections,
                          allow_unmeasured)
+    # the tray corrections in that center (shown: operator 2026-12-05 asked whether they are used)
+    corr = read_corrections(tray_result["tray"], pattern).get(int(position)) if corrections else None
     lines = read_lines(pattern)
     timing = read_timing(pattern)
     if len(timing["pairs"]) != len(lines):
@@ -349,9 +351,22 @@ def plan(tray_result, position, thickness_mm, pattern="Module LD Full", clearanc
             "slot": int(slot) if slot else None, "syringe": syringe,
             "thickness_mm": float(thickness_mm), "silicon_um": si, "stack_mm": stack,
             "clearance_mm": float(clearance_mm),
+            "corrections": list(corr) if corr else None,
+            "corrections_file": CORRECTIONS[pattern] if corrections else None,
             "center": center, "tip_offset": tuple(off), "tip_z": tip_z, "glue_z": glue_z, "wait_z": wait_z,
             "lines": out, "settings": s, "timing_file": timing["file"], "timing_pairs": timing["pairs"],
             "tray_time": tray_result.get("time", "")}
+
+
+def corrections_text(p):
+    """The tray corrections in a plan's center (LabVIEW's Corrections_<type>.txt: X, Y, Z, Theta deg)."""
+    c = p.get("corrections")
+    if not p.get("corrections_file"):
+        return "tray corrections: not applied"
+    if not c:
+        return "tray corrections: none for position %d (%s)" % (p["position"], p["corrections_file"])
+    return "tray corrections X %+.3f  Y %+.3f  U %+.4f deg (tray %s %s, row %d)" % (
+        c[0], c[1], c[3], p["tray"], p["corrections_file"], p["position"])
 
 
 def describe(p):
@@ -365,6 +380,7 @@ def describe(p):
                 c[0], c[1], math.degrees(c[3]), p["thickness_mm"],
                 " + silicon %g um = %.3f mm" % (p["silicon_um"], p["stack_mm"])
                 if p.get("silicon_um") is not None else ""),
+            corrections_text(p),
             "tip Z at the part %.3f; glue Z %.3f (tip %.2f mm up%s); wait Z %.3f"
             % (p["tip_z"], p["glue_z"], up,
                ", incl. %.2f mm clearance" % p["clearance_mm"] if p["clearance_mm"] else "", p["wait_z"]),

@@ -108,6 +108,7 @@ def describe(p, z_up_sign=-1, start_z=None):
             "3 part: %s, component tray %s %s, %s" % (c.get("kind"), c.get("component_tray", "?"),
                                                      c.get("slot", "?"), at(p["part"], "comp")),
             "4 place: %s; o-ring line %d stays on" % (at(p["place"], "place"), sel["ring_line"]),
+            "  %s: in the glue and the place" % dispense.corrections_text(g),
             "5 home: Z up, then home (no park at X 625 Y 300)"]
     rows += ["!! " + w for w in sel["warnings"]]
     return "\n".join(rows)
@@ -156,7 +157,7 @@ def run_many(g, plans, say=None, ask=None, stop=None, start_z=None, checklist=Tr
 
     checklist=False: no "Assembly: before the glue" question (operator 2026-11-17: only in safe
     mode; a regular run stops only for Secure syringe, Remove syringe (after the glue, at the
-    syringe spot; operator 2026-11-21) and Remove Paper for hexaboards).
+    syringe spot; operator 2026-11-21) and Check o-ring for every part).
 
     A pick and place that fails after the glue: with nothing held by the head, the operator
     chooses Retry (that position again), Skip (on to the next) or Stop; otherwise it stops.

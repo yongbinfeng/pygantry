@@ -168,6 +168,12 @@ def test_glue_height_chain():
     assert abs(p["wait_z"] - (p["glue_z"] - 30.0)) < 1e-9          # LabVIEW: 30 above the glue height
     # the corrections of tray 3 (Corrections_Module_LD_Full.txt) are applied to the center
     assert abs(p["center"][0] - (570.5774631037178 - 0.015)) < 1e-9
+    # ... and shown (operator 2026-12-05): the row of this position, X Y and Theta (deg)
+    corr = dispense.read_corrections(3, "Module LD Full")[1]
+    assert p["corrections"] == list(corr) and p["corrections_file"] == "Corrections_Module_LD_Full.txt"
+    assert ("tray corrections X %+.3f  Y %+.3f  U %+.4f deg (tray 3 Corrections_Module_LD_Full.txt, row 1)"
+            % (corr[0], corr[1], corr[3])) in dispense.describe(p)
+    assert "tray corrections: not applied" in dispense.describe(dispense.plan(TRAY3, 1, 0.3, corrections=False))
     # clearance only raises the tip (Z+ is down at TTU)
     assert abs(dispense.plan(TRAY3, 1, 0.3, clearance_mm=3, silicon=0)["glue_z"] - (p["glue_z"] - 3)) < 1e-9
     with pytest.raises(dispense.DispenseError):

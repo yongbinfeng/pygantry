@@ -341,7 +341,7 @@ class FiducialSession:
                 det = near
         if not det.found:
             raise self.Error("%s %s: not found in view (%s), nor in the images around. Jog onto the fiducial and "
-                             "press Align again, or center it by hand and press Record." % (self.label, name, det.message))
+                             "center it (Focus, Detect, Center), or by hand, and press Record." % (self.label, name, det.message))
         dx, dy = self._cal().offset_mm(det.x, det.y)
         cam = det.extra.get("camera") or {}
         self.say("%s %s: detected at (%.1f, %.1f) px, %.1f um from the crosshair (%.0f ms, gain %g)"
@@ -350,10 +350,10 @@ class FiducialSession:
         try:
             r = fiducials.center(g, self.feature, cal=self._cal())
         except fiducials.FiducialError as e:
-            raise self.Error("%s %s: %s. Jog closer and press Align again, or center by hand and press "
+            raise self.Error("%s %s: %s. Jog closer and press Center again, or center by hand and press "
                              "Record." % (self.label, name, e))
         if not r.get("ok"):
-            raise self.Error("%s %s: not centered after %s moves (%.1f um off). Press Align again."
+            raise self.Error("%s %s: not centered after %s moves (%.1f um off). Press Center again."
                              % (self.label, name, r.get("iterations"), r.get("offset_um", float("nan"))))
         self.say("%s %s: centered (%.1f um)" % (self.label, name, r.get("offset_um", float("nan"))))
         return r

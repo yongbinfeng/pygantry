@@ -81,8 +81,7 @@ Then **Go live**, **Arm**, **Enable** and **Home** (Z first, then X, U and Y tog
   moves stay low: up to 5 mm on the assembly tray, 10 mm on the parts.
 - **Safe mode** (ticked at every start). Every motion is shown step by step and waits for
   **Move**; Cancel sends nothing. Unticked, motions go without the dialog. The operator's own
-  steps always ask: Secure syringe, Remove syringe, Remove Paper (hexaboards), Check o-ring
-  (silicons), a centre check or sensor ID that needs an eye, Record by eye. The assembly
+  steps always ask: Secure syringe, Remove syringe, Check o-ring (every part), a centre check or sensor ID that needs an eye, Record by eye. The assembly
   checklist asks in safe mode only.
 - **Taking over.** **Take control** makes a running Measure all wait at its next fiducial.
   The operator jogs, aligns and records, then presses **Hand back** or **Stop run**. A fiducial
@@ -119,7 +118,7 @@ Then **Go live**, **Arm**, **Enable** and **Home** (Z first, then X, U and Y tog
 
 Before: parts on the component trays, base plates (module: protomodules) on the assembly
 trays, glue in the syringe, PUTs in their fixture, the microscope light on (its own
-controller). Room light off for the webcam. Then **Assemble (GLUE)** on the Assembly tab:
+controller). Room light off for the webcam. Then **Assemble** on the Assembly tab:
 
 1. **Vacuum ON:** both trays of each slot held down, and each part's component-tray line.
    Silicons are checked until sealed; a hexaboard's line is switched without its sensor
@@ -133,7 +132,7 @@ controller). Room light off for the webcam. Then **Assemble (GLUE)** on the Asse
    the last line.
 5. **Remove syringe**: the head goes over the syringe spot at the travel height; take it off, OK.
 6. **Pick and place** on every position, in the glue's order: pick up the PUT, pick up the part
-   (then Remove Paper and the o-ring check, or Check o-ring), place it. The o-ring vacuum keeps holding the PUT while
+   (then Check o-ring), place it. The o-ring vacuum keeps holding the PUT while
    the glue cures.
 7. **Z up and home.** Transfer the PUT vacuum to the external pump if needed.
 
@@ -235,8 +234,8 @@ without the syringe and the glue. Below it, one position step by step (1, 2, 3, 
 
 1. **Pick up PUT:** lower onto it until the compression sensor trips, then Tool Primary vacuum.
 2. **Pick up part:** lower onto the part, then Tool Secondary vacuum. The component tray's line
-   turns off, so the part is always held by one side. Then lift slowly. A hexaboard then asks
-   **Remove Paper** and to check the o-ring; a silicon asks **Check o-ring**.
+   turns off, so the part is always held by one side. Then lift slowly, and it asks **Check o-ring**
+   (a silicon and a hexaboard alike).
 3. **Place:** lower onto the assembly position (tray corrections of the run's type), then the
    o-ring vacuum. The head lets go of the PUT and the part, and Z goes up.
 

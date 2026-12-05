@@ -568,7 +568,9 @@ class JogCamApp:
         info_font = ("Consolas", 10)
 
         def step_rows(parent, names, cmd, width=6):
-            """One row per fiducial: name, Go to, Align, Record, then last / next / recorded X Y Z."""
+            """One row per fiducial: name, Go to, Record, Clear, then last / next / recorded X Y Z. No
+            Align button (operator 2026-12-05: by hand it is Focus, Detect, Center in the camera corner;
+            Measure all and the align job still align, looking around when the mark is not in view)."""
             tbl = ttk.Frame(parent)
             tbl.pack(fill="x", pady=(4, 4))
             rows = []
@@ -579,12 +581,11 @@ class JogCamApp:
                 nl.configure(width=width + 2, font=("Segoe UI", 9, "bold"))
                 self._paint_chip(nl, "off", n)
                 nl.grid(row=i, column=0, sticky="w", pady=1, padx=(0, 3))
-                for j, (txt, stp) in enumerate((("Go to", "go_to"), ("Align", "align"), ("Record", "record"),
-                                                ("Clear", "clear"))):
+                for j, (txt, stp) in enumerate((("Go to", "go_to"), ("Record", "record"), ("Clear", "clear"))):
                     ttk.Button(tbl, text=txt, width=7,
                                command=lambda k=i, s=stp: cmd(s, k)).grid(row=i, column=1 + j, padx=1, pady=1)
                 rec = ttk.Label(tbl, text="", font=info_font)
-                rec.grid(row=i, column=5, sticky="w", padx=(8, 0))
+                rec.grid(row=i, column=4, sticky="w", padx=(8, 0))
                 rows.append((nl, rec))
             return rows
 
@@ -678,7 +679,7 @@ class JogCamApp:
         ttk.Button(tbl, text="Go to", width=7, command=lambda: self.comp_point("ID")).grid(row=4, column=1, padx=1,
                                                                                          pady=1)
         self.comp_id_lbl = ttk.Label(tbl, font=info_font)     # in the fiducials' text column: the
-        self.comp_id_lbl.grid(row=4, column=5, sticky="w", padx=(8, 0))     # buttons' columns stay narrow
+        self.comp_id_lbl.grid(row=4, column=4, sticky="w", padx=(8, 0))     # buttons' columns stay narrow
         row = ttk.Frame(cf); row.pack(fill="x", pady=(2, 0))
         self.comp_finish = ttk.Button(row, text="Finish & save", width=16,
                                       command=lambda: self.comp_step("compute", None))
@@ -738,8 +739,7 @@ class JogCamApp:
         row = ttk.Frame(dp); row.pack(fill="x", pady=(6, 0))
         tk.Button(row, text="Dispense GLUE", width=18, bg="#7fc97f", font=("Segoe UI", 10, "bold"),
                   command=self.dispense_run).pack(side="left", padx=1)
-        ttk.Label(dp, text="No dry run (operator 2026-12-03): to test without glue, run it with an empty "
-                           "syringe.", style="Help.TLabel").pack(anchor="w", pady=(4, 0))
+        # (no "No dry run" hint under it: operator 2026-12-05, obvious and a distraction)
         self.disp_stop_flag = False
 
         # the dispenser by hand, on the Dispense page (operator 2026-12-03: one page, not a Dispenser
@@ -868,7 +868,7 @@ class JogCamApp:
         ttk.Button(row, text="Vacuum ON (trays + part)", width=-22,   # never cut off
                    command=lambda: self.comp_vacuum_on("asm")).pack(side="left", padx=(8, 1))
         row = ttk.Frame(asm); row.pack(fill="x", pady=(6, 0))
-        tk.Button(row, text="Assemble (GLUE)", width=18, bg="#7fc97f", font=("Segoe UI", 10, "bold"),
+        tk.Button(row, text="Assemble", width=18, bg="#7fc97f", font=("Segoe UI", 10, "bold"),
                   command=self.asm_run).pack(side="left", padx=1)
         ttk.Label(asm, justify="left", style="Help.TLabel", text=(
             "Runs, for every ticked position: vacuum ON -> measure the assembly trays and the parts (when "
@@ -1828,7 +1828,7 @@ class JogCamApp:
         except StepError as e:
             if self.g.dry_run:
                 raise
-            self._op_wait(why="%s %s: %s -- find it (jog, Align), Record it, then Hand back" % (s.label, name, e),
+            self._op_wait(why="%s %s: %s -- find it (jog; Focus, Detect, Center), Record it, then Hand back" % (s.label, name, e),
                           select=select, help_for=(s, name))
         if name in s.measured:
             return False
@@ -5150,7 +5150,7 @@ class JogCamApp:
                 # not found (in view, nor in the images around): the operator finds it
                 if self.g.dry_run:
                     raise
-                self._op_wait(why="%s %s: %s -- find it (jog, Align), Record it, then Hand back"
+                self._op_wait(why="%s %s: %s -- find it (jog; Focus, Detect, Center), Record it, then Hand back"
                               % (s.label, name, e), select=sel, help_for=(s, name))
                 if name in s.measured:
                     continue
