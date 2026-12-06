@@ -287,9 +287,11 @@ class JogCamApp:
         self.measuring = None          # the tray / part session being measured now (its page button flashes)
         self._blink_on = self._blink_was = False
         self.jobs = queue.Queue()
-        # the operator's control (2026-11-24): Take control pauses a measurement at its next step
-        # (and a fiducial not found hands it over by itself); the operator's own actions then run
-        # in the waiting worker; Hand back goes on. Remote jobs are refused meanwhile, except an
+        # the operator's control (2026-11-24; Pause / Resume since 2026-12-06, were Take control /
+        # Hand back): Pause stops a run at its next safe step (a measurement's next fiducial; between
+        # the steps of an assembly, glue or pick and place run), and a fiducial not found hands it
+        # over by itself; the operator's own actions then run in the waiting worker; Resume goes on.
+        # Remote jobs are refused meanwhile, except an
         # agent's help (HELP_JOBS) while the program asks and the person has not taken it over.
         self.op_control = threading.Event()
         self.op_reason = ""
@@ -465,10 +467,10 @@ class JogCamApp:
                   padx=12, pady=2, command=self.abort).grid(row=0, column=1, sticky="nsew")
         opf = tk.Frame(top)
         opf.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(2, 0))
-        self.op_take_btn = tk.Button(opf, text="Take control", width=12, font=("Segoe UI", 9, "bold"),
+        self.op_take_btn = tk.Button(opf, text="Pause", width=12, font=("Segoe UI", 9, "bold"),
                                      command=self.take_control)
         self.op_take_btn.pack(side="left")
-        self.op_back_btn = tk.Button(opf, text="Hand back", width=10, state="disabled", command=self.hand_back)
+        self.op_back_btn = tk.Button(opf, text="Resume", width=10, state="disabled", command=self.hand_back)
         self.op_back_btn.pack(side="left", padx=(4, 0))
         self.op_stop_btn = tk.Button(opf, text="Stop run", width=9, state="disabled", command=self.op_stop_run)
         self.op_stop_btn.pack(side="left", padx=(4, 0))
@@ -490,16 +492,15 @@ class JogCamApp:
         mrow = ttk.Frame(mv); mrow.pack(fill="x")
         self.live_btn = ttk.Button(mrow, text="Go live", width=12, command=self.go_live,
                                    state="normal" if self.allow_live and self.g.dry_run else "disabled")
+        # operator 2026-12-06: only Go live, Arm and Home. Arm also clears axis faults and enables the
+        # motors (were Ack faults and Enable); ABORT disarms (was Disarm too); the joystick is a tick box
+        # next to the jog buttons
         buttons = [self.live_btn]
-        for txt, cmd in (("Arm", self.arm), ("Disarm", self.g.disarm),
-                         ("Enable", lambda: self.submit("enable", self.g.enable)), ("Home", self.home),
-                         ("Ack faults", lambda: self.submit("ack", self.g.acknowledge_faults)),
-                         ("Joystick ON", lambda: self.submit("joystick on", self.g.joystick_on)),
-                         ("Joystick OFF", self.joystick_off)):
+        for txt, cmd in (("Arm", self.arm), ("Home", self.home)):
             buttons.append(ttk.Button(mrow, text=txt, width=12, command=cmd))
         for i, w in enumerate(buttons):
-            w.grid(row=i // 4, column=i % 4, padx=2, pady=2, sticky="ew")
-        for i in range(4):                         # the buttons fill the frame: level with the jog grid
+            w.grid(row=0, column=i, padx=2, pady=2, sticky="ew")
+        for i in range(len(buttons)):              # the buttons fill the frame: level with the jog grid
             mrow.columnconfigure(i, weight=1, uniform="mv")
         ttk.Separator(mv).pack(fill="x", pady=4)
         jrow = ttk.Frame(mv); jrow.pack(fill="x")
@@ -530,6 +531,11 @@ class JogCamApp:
         ttk.Label(urow, text="deg").pack(side="left", padx=(2, 0))
         ttk.Button(grid, text="U +", width=-6, command=lambda: self.jog_u(1)).grid(
             row=2, column=6, padx=2, pady=2, sticky="ew")
+        # the hardware joystick (operator 2026-12-06): ticked = ON, else OFF; pygantry's own moves are
+        # refused while it is ON; ABORT turns it off (the box follows, _update_status)
+        self.joy_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(jrow, text="Joystick", variable=self.joy_var, command=self.joystick_toggle).pack(
+            side="left", padx=(14, 0), anchor="n")
         ttk.Separator(mv).pack(fill="x", pady=4)
         gf = ttk.Frame(mv); gf.pack(fill="x")
         self.goto = {}
@@ -1035,7 +1041,7 @@ class JogCamApp:
             job.kind == "press" and P.get("button") in ("dispense_stop", "asm_stop", "disarm"))
         helping = job.kind in HELP_JOBS and self._help_open()   # the run asks; the person isn't on it
         if self.op_control.is_set() and job.kind not in ("read_gui",) and not helping:
-            return job.fail("the operator has control (%s): wait until they Hand back" % (
+            return job.fail("the operator has control (%s): wait until they Resume" % (
                 self.op_reason or "taken"), "refused")
         if self.busy and not busy_ok and not helping:
             return job.fail("busy: the GUI is running something (wait or ABORT)", "refused")
@@ -1174,11 +1180,7 @@ class JogCamApp:
         Go live, Arm, Enable, Safe mode, Remote jobs (the operator's), DB Push (writes the shared
         database), Calibrate (changes the calibration), All valves OFF (the all_valves_off job)."""
         b = {
-            "disarm": (lambda P: self.g.disarm(), ()),
             "home": (lambda P: self.home(), ()),
-            "ack_faults": (lambda P: self.submit("ack", self.g.acknowledge_faults), ()),
-            "joystick_on": (lambda P: self.submit("joystick on", self.g.joystick_on), ()),
-            "joystick_off": (lambda P: self.joystick_off(), ()),
             "jog": (lambda P: self.jog(P["axis"], int(P["sign"])), ("axis", "sign")),
             "go_to": (lambda P: self.go_to(), ()),
             "jog_u": (lambda P: self.jog_u(int(P["sign"])), ("sign",)),
@@ -1469,7 +1471,7 @@ class JogCamApp:
         return s, name
 
     def _job_hand_back(self, job, P):
-        """Helping the run: Hand back, as the button (a step running finishes first)."""
+        """Helping the run: Resume, as the button (a step running finishes first)."""
         if not self._help_open() or not self.op_jobs.empty():
             raise ValueError("no run waits for an agent's help, or a step is still queued")
         s = self.help_ctx["session"]
@@ -1711,7 +1713,7 @@ class JogCamApp:
         return bool(self.op_waiting and self.help_ctx is not None and self.help_by != "operator")
 
     def _help_claim(self, who):
-        """"operator" (their first action or Take control: an agent is refused from then on) or "agent"."""
+        """"operator" (their first action or Pause: an agent is refused from then on) or "agent"."""
         self.help_by = who
         self.say("OPERATOR CONTROL: %s is helping" % ("the operator" if who == "operator" else "an agent"))
         self.ui_calls.put(self._op_show)
@@ -1724,11 +1726,11 @@ class JogCamApp:
             if self.help_ctx is not None and self.help_by != "operator":
                 self._help_claim("operator")
             return
-        self.op_reason = "taken by the operator"
+        self.op_reason = "paused by the operator"
         self.op_stop = False
         self.op_control.set()
-        self.say("OPERATOR CONTROL: taken. %s" % ("The measurement waits at its next step." if self.busy else
-                                                  "Remote jobs are refused until Hand back."))
+        self.say("OPERATOR CONTROL: paused. %s" % ("The run waits at its next step." if self.busy else
+                                                   "Remote jobs are refused until Resume."))
         self._op_show()
 
     def hand_back(self):
@@ -1744,7 +1746,7 @@ class JogCamApp:
                     dropped += 1
                 except queue.Empty:
                     break
-        self.say("operator: handed back%s" % (" (%d queued step(s) not run)" % dropped if dropped else ""))
+        self.say("operator: resumed%s" % (" (%d queued step(s) not run)" % dropped if dropped else ""))
         self._op_show()
 
     def op_stop_run(self):
@@ -1769,18 +1771,18 @@ class JogCamApp:
         if not on:
             self.op_lbl.configure(text="")
         elif self.op_waiting and self.help_by == "agent":
-            self.op_lbl.configure(text="AN AGENT IS HELPING - the run waits: %s (Take control to take over)"
+            self.op_lbl.configure(text="AN AGENT IS HELPING - the run waits: %s (Pause to take over)"
                                   % self.op_reason)
         elif self.op_waiting:
             self.op_lbl.configure(text="YOU HAVE CONTROL - the run waits: %s" % self.op_reason)
         else:
             self.op_lbl.configure(text="YOU HAVE CONTROL%s" % (
-                " - the run will wait at its next step" if self.busy else " - remote jobs refused"))
+                " - the run will pause at its next step" if self.busy else " - remote jobs refused"))
 
     def _op_wait(self, why=None, select=None, help_for=None):
-        """Worker, at a safe point of a measurement: if the operator has control (Take control), or
+        """Worker, at a safe point of a measurement: if the operator has control (Pause), or
         `why` (the program needs them: e.g. a fiducial not found), wait here, running the
-        operator's own actions, until Hand back. select: a UI-thread call that shows the part on
+        operator's own actions, until Resume. select: a UI-thread call that shows the part on
         its tab. help_for (session, fiducial): what the program asks help with; an agent may help
         then (HELP_JOBS, on that session) until the person acts. Returns True when it waited.
         Stop run: StepError."""
@@ -1794,7 +1796,7 @@ class JogCamApp:
         if not self.op_control.is_set():
             return False
         if not why:
-            self.say("OPERATOR CONTROL: the run waits here until Hand back")
+            self.say("PAUSED: the run waits here until Resume")
         if select is not None:
             self.ui_calls.put(select)
         self.op_waiting = True
@@ -1812,11 +1814,33 @@ class JogCamApp:
             self.op_waiting = False
             self.help_ctx, self.help_by = None, None
             self.ui_calls.put(self._op_show)
+        if self.g.joystick_active:                # the run's moves would be refused with it ON
+            self.g.joystick_off()
+            self.say("joystick turned OFF: the run goes on")
         if self.op_stop:
             self.op_stop = False
             raise StepError("stopped by the operator")
-        self.say("operator handed back: going on")
+        self.say("resumed: going on")
         return True
+
+    def _run_pause(self, next_step):
+        """Worker, between the steps of an assembly, glue or pick and place run (operator 2026-12-06:
+        "pause the current operations so that operator has time fixing things, and resume"): Pause
+        pressed -> the run waits here, the operator's own steps (jog, valves...) running meanwhile,
+        until Resume (Stop run ends it). If the head was moved meanwhile and is below the travel
+        height, Z goes up first (the run's next move goes across at the current Z)."""
+        if not self.op_control.is_set():
+            return
+        g = self.g
+        before = dict(g.positions())
+        self.op_reason = "paused before %s" % next_step
+        self.ui_calls.put(self._op_show)
+        self._op_wait()
+        after = g.positions()
+        moved = any(abs(after[k] - before.get(k, after[k])) > 0.01 for k in after)
+        if moved and g.cfg.travel_z is not None and g._head_below_travel(after):
+            self.say("resumed: the head was moved; Z up to the travel height first")
+            g._move_now({"z": float(g.cfg.travel_z)}, speed=g.z_travel_speed(g.cfg.travel_z))
 
     def _align_or_operator(self, s, name, select=None):
         """Worker: Align `name`; when it is not found (or not centered), the operator gets control to
@@ -1828,7 +1852,7 @@ class JogCamApp:
         except StepError as e:
             if self.g.dry_run:
                 raise
-            self._op_wait(why="%s %s: %s -- find it (jog; Focus, Detect, Center), Record it, then Hand back" % (s.label, name, e),
+            self._op_wait(why="%s %s: %s -- find it (jog; Focus, Detect, Center), Record it, then Resume" % (s.label, name, e),
                           select=select, help_for=(s, name))
         if name in s.measured:
             return False
@@ -2131,6 +2155,8 @@ class JogCamApp:
             if v is not None:
                 comp = "PRESSED" if v == g.cfg.compression_pressed_state else "free"
         estop = g.estop_active()                  # read once: it asks the controller
+        if hasattr(self, "joy_var") and not self.busy and self.joy_var.get() != bool(g.joystick_active):
+            self.joy_var.set(bool(g.joystick_active))   # e.g. ABORT turned it off
         lines.append("e-stop %s   joystick %s   compression %s   calibration %s" % (
             "ACTIVE" if estop else "ok", "ON" if g.joystick_active else "off", comp,
             ("%.3f um/px" % self.cal.um_per_px) if self.cal and self.cal.calibrated else "NOT calibrated"))
@@ -2349,11 +2375,42 @@ class JogCamApp:
                 self.say("WARNING: " + str(e).replace("arm refused: ", ""))
 
     def arm(self):
+        """Arm, then clear the axes' faults and enable the motors (operator 2026-12-06: one button for
+        what were Arm, Ack faults and Enable). While a job runs: only armed."""
         try:
             self.g.arm()
-            self.say("armed" if self.g.armed else "arm: dry-run, nothing to arm")
         except SafetyError as e:
             self.say("arm REFUSED: %s" % e)
+            return
+        if not self.g.armed:
+            self.say("arm: dry-run, nothing to arm")
+            return
+        if self.busy and not self.op_control.is_set():
+            self.say("armed (a job is running: the faults and the motors' enable are left as they are)")
+            return
+
+        def run():
+            self.g.acknowledge_faults()
+            self.g.enable()
+            return "armed: faults cleared, motors enabled"
+        self.submit("arm", run)
+
+    def joystick_toggle(self):
+        """UI thread: the Joystick box. Ticked: joystick ON (needs Arm); unticked: OFF. A paused run
+        turns it off when it resumes (_op_wait)."""
+        if not self.joy_var.get():
+            self.joystick_off()
+            return
+
+        def run():
+            try:
+                self.g.joystick_on()
+            except Exception:
+                self.ui_calls.put(lambda: self.joy_var.set(bool(self.g.joystick_active)))
+                raise
+            return "joystick ON (untick to use pygantry's moves again)"
+        if not self.submit("joystick on", run):
+            self.joy_var.set(False)
 
     def home_waypoints(self):
         """The home procedure as waypoints: each HOME step ends at 0 on its axes."""
@@ -2663,6 +2720,16 @@ class JogCamApp:
                 out.append("%s: FAILED (%s)" % (name, e))
         return "; ".join(out)
 
+    @staticmethod
+    def _trays_by_slot(targets):
+        """The assembly trays of these positions in table order: slot 1's first, then slot 2's
+        (operator 2026-12-06: left to right, whatever the tray numbers; was by tray number)."""
+        out = []
+        for t in sorted(targets, key=lambda t: (int(t["slot"]), int(t["pos"]))):
+            if t["tray"] not in out:
+                out.append(t["tray"])
+        return out
+
     def measure_all_trays(self):
         """Measure all (auto) of every assembly tray the ticked positions use: their slots' trays
         held down, then each tray measured (webcam first, then the microscope), as the assembly run."""
@@ -2675,7 +2742,7 @@ class JogCamApp:
             self.say("busy - wait or ABORT")
             return
         save = not self.g.is_simulated
-        trays = sorted({t["tray"] for t in targets})
+        trays = self._trays_by_slot(targets)
         slots = sorted({t["slot"] for t in targets})
 
         def run():
@@ -2750,9 +2817,35 @@ class JogCamApp:
         s.webcam_found = found                 # kept: with the measured TF, an observation for the camera
         return found
 
+    def _show_tab(self, text):
+        """UI thread: bring the tab called `text` to the front."""
+        for t in self.tabs.tabs():
+            if self.tabs.tab(t, "text") == text:
+                self.tabs.select(t)
+                return
+
+    def _follow(self, tab, select=None):
+        """Worker: the run's step on screen (operator 2026-12-06: the panel follows the run by
+        itself): its tab, then its page (select, a UI-thread call, e.g. _op_select_comp). The
+        operator may look at other tabs meanwhile; the next step switches again."""
+        def ui():
+            try:
+                self._show_tab(tab)
+                if select is not None:
+                    select()
+            except Exception as e:
+                self.say("could not show the %s tab: %s" % (tab, e))
+        self.ui_calls.put(ui)
+
+    def _run_stage(self, what, p=None):
+        """Worker, from assembly.run_many: the glue starts ("glue") or a position's pick and place
+        ("pick and place"): its tab to the front."""
+        self._follow({"glue": "Dispense", "pick and place": "Pick & place"}.get(what, "Pick & place"))
+
     def _op_select_tray(self, s):
         """UI thread: the Assembly tray tab on this tray (the operator's Align / Record act on it)."""
         try:
+            self._show_tab("Assembly tray")
             self.tray.set(str(s.tray))
             self.show_tray(quiet=True)
         except Exception as e:
@@ -2761,6 +2854,7 @@ class JogCamApp:
     def _op_select_comp(self, s):
         """UI thread: the Component tab on this part (the operator's Align / Record act on it)."""
         try:
+            self._show_tab("Component")
             self.comp_kind.set(s.kind)
             self.show_comp(quiet=True)
             self.comp_tray.set(str(s.tray))
@@ -2793,16 +2887,17 @@ class JogCamApp:
             self.ui_calls.put(self._pages_refresh)
 
     def _measure_tray_steps(self, s, save):
+        self._follow("Assembly tray", lambda: self._op_select_tray(s))   # the panel follows the run
         self._show_run_feature(s.feature)
         todo, kept = s.start_measure_all()
         self._say_kept(s, todo, kept)
-        s.interrupt = self.op_control.is_set          # Take control stops a look-around (2026-11-25)
+        s.interrupt = self.op_control.is_set          # Pause stops a look-around (2026-11-25)
         skip, self._tray_webcam_off = getattr(self, "_tray_webcam_off", False), False
         if not s.measured and not s.guess and webcam.TRACK.get("tray_before_measure", True) and not skip:
             self._webcam_tray_guess(s)             # where TF and BF are now, from the webcam (2026-11-24)
         sel = lambda: self._op_select_tray(s)
         for name in todo:
-            self._op_wait(select=sel)              # Take control pressed: wait here
+            self._op_wait(select=sel)              # Pause pressed: wait here
             if name in s.measured:                 # recorded by the operator meanwhile
                 continue
             s.now_fid = name
@@ -2868,7 +2963,7 @@ class JogCamApp:
                 text = ["%s on %s" % (pattern, ", ".join("slot %d pos %d" % (t["slot"], t["pos"]) for t in targets)),
                         "at the start: measure tray%s %s (TF, BF)" % (
                             "s" if len({t["tray"] for t in targets}) > 1 else "",
-                            " and ".join(sorted({t["tray"] for t in targets})))]
+                            " and ".join(self._trays_by_slot(targets)))]
                 try:                                   # what this session's measurements give (if any)
                     plans = self._disp_plans(pattern, targets, clear)
                     text += ["%s: glue Z %.3f (now)" % (dispense.where(p), p["glue_z"]) for p in plans]
@@ -3007,11 +3102,13 @@ class JogCamApp:
         ask = lambda title, text: self._ask_from_worker(title, text, ok_text="OK")
         save = not self.g.is_simulated
         names = ", ".join("slot %d pos %d" % (t["slot"], t["pos"]) for t in targets)
+        ids = self._db_ids()                       # the DB record's names now (the glue pictures' folders)
 
         def run():
             self.env_at_start("dispense")
             if measure:
-                for tid in sorted({t["tray"] for t in targets}):
+                for tid in self._trays_by_slot(targets):
+                    self._run_pause("measuring tray %s" % tid)
                     if self.disp_stop_flag:
                         raise dispense.DispenseError("stopped by the operator before measuring tray %s" % tid)
                     self.say("dispense: measuring tray %s" % tid)
@@ -3021,7 +3118,11 @@ class JogCamApp:
                 self.g.log.info("DISPENSE plan %s: %s", dispense.where(p), dispense.describe(p).replace(NL, " | "))
             now, env = datetime.datetime.now(), self.env_last   # the DB record: the assembly starts with the glue
             self.ui_calls.put(lambda: self._db_auto(begin=now, env=env))
-            dispense.run_many(self.g, plans, say=self.say, stop=lambda: self.disp_stop_flag, ask=ask)
+            self._run_pause("the glue")
+            self._follow("Dispense")
+            dispense.run_many(self.g, plans, say=self.say, stop=lambda: self.disp_stop_flag, ask=ask,
+                              pause=self._run_pause)
+            self._glue_pictures(plans, pattern, ids)   # after Remove syringe (2026-12-06)
             return "glue on %s" % names
         self.submit("dispense %s GLUE" % names, run)
 
@@ -3775,7 +3876,7 @@ class JogCamApp:
             rows = ["%s on %s" % (typ, ", ".join("slot %d pos %d" % (t["slot"], t["pos"]) for t in targets))]
             if measure:
                 rows.append("at the start: vacuum ON, measure tray%s %s, then %s" % (
-                    "s" if len({t["tray"] for t in targets}) > 1 else "", " and ".join(sorted({t["tray"] for t in targets})),
+                    "s" if len({t["tray"] for t in targets}) > 1 else "", " and ".join(self._trays_by_slot(targets)),
                     ", ".join(self._asm_part(typ, t).label for t in targets)))
             try:
                 plans = self._asm_plans(typ, targets, clear)
@@ -3834,10 +3935,17 @@ class JogCamApp:
         parts = [self._asm_part(typ, t) for t in targets]
         names = ", ".join("slot %d pos %d" % (t["slot"], t["pos"]) for t in targets)
 
+        ids = self._db_ids()                       # the DB record's names now (the glue pictures' folders)
+
         def stopped(step):
+            self._run_pause(step)                  # Pause: waits here until Resume (2026-12-06)
             if self.asm_stop_flag:
                 raise assembly.AssemblyError("stopped by the operator before %s%s" % (step, " (no glue yet)" if glue
                                                                                       else ""))
+
+        def pictures(plans):
+            comp = {(q["selection"]["slot"], q["selection"]["pos"]): q["comp_result"] for q in plans}
+            self._glue_pictures([q["glue"] for q in plans], typ, ids, comp)
 
         def run():
             self.env_at_start(what)
@@ -3850,7 +3958,7 @@ class JogCamApp:
                 for t in targets:
                     pickplace.hold_component(self.g, pickplace.line(t["slot"], t["pos"]), say=self.say,
                                              kind=assembly.COMPONENT_KIND.get(typ))
-                for tid in sorted({t["tray"] for t in targets}):
+                for tid in self._trays_by_slot(targets):
                     stopped("measuring tray %s" % tid)
                     self.say("%s: measuring assembly tray %s" % (what, tid))
                     self._measure_tray_work(self._tray_session_id(tid), save)
@@ -3863,7 +3971,8 @@ class JogCamApp:
                 for w in p["selection"]["warnings"]:
                     self.say("%s: WARNING %s: %s" % (what, assembly.where(p), w))
             r = assembly.run_many(self.g, plans, say=self.say, ask=ask, stop=lambda: self.asm_stop_flag,
-                                  start_z=start_z, checklist=checklist, glue=glue)
+                                  start_z=start_z, checklist=checklist, glue=glue, pause=self._run_pause,
+                                  stage=self._run_stage, after_glue=pictures if glue else None)
             end = datetime.datetime.now()
             done = [(p, x) for p, x in zip(plans, r["positions"]) if not x["skipped"]]
             self.asm_last_all = [{"type": typ, "slot": x["slot"], "pos": x["pos"], "tray": p["tray"],
@@ -4014,6 +4123,107 @@ class JogCamApp:
 
     def webcam_snapshot(self):
         self.submit("webcam snapshot", lambda: json.dumps(self._webcam_snapshot_run()))
+
+    # the webcam's pictures of the glue (operator 2026-12-06): after the glue and Remove syringe,
+    # before any pick and place, for studying the glue and the modules' quality later
+    GLUE_PIC_DIR = os.path.join(config.PYGANTRY_DIR, "data", "glue_pictures")
+    GLUE_PIC_SIDE_MM = 50.0        # the side pictures: this far from the center along the picture's short side
+
+    def _db_ids(self):
+        """UI thread: {(slot, pos): the DB record tab's stack name and part IDs} (for the worker)."""
+        out = {}
+        for k in self.TARGETS:
+            try:
+                v = self._db_fields_of(k)
+            except Exception:
+                continue
+            out[k] = {f: str(v.get(f, "")).strip() for f in ("stack_name", "base_layer_id", "top_layer_id")}
+        return out
+
+    @staticmethod
+    def _glue_pic_name(typ, key, ids, comp_result=None):
+        """(folder name, where it came from) of a glued position: the DB record's name, else (a module)
+        its protomodule's name with P -> M, else the part's ID read when measuring, else slot/pos."""
+        v = (ids or {}).get(key) or {}
+        part = ""
+        for k in ("sensor_id", "hexaboard_id"):
+            d = (comp_result or {}).get(k)
+            if isinstance(d, dict) and d.get("id"):
+                part = "%s_%s" % (k.split("_")[0], d["id"])
+        if v.get("stack_name"):
+            name, how = v["stack_name"], "DB record name"
+        elif "proto" not in str(typ).lower() and dbrecord.module_name_for(v.get("base_layer_id")):
+            name, how = dbrecord.module_name_for(v["base_layer_id"]), "protomodule name P -> M"
+        elif part:
+            name, how = part, "part ID read when measuring"
+        else:
+            name, how = ("slot%d_pos%d" % key) if key else "unknown", "no ID yet"
+        safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in name.replace("-", ""))
+        return safe or "unknown", how
+
+    def _glue_pictures(self, glue_plans, typ, ids=None, comp_results=None):
+        """Worker, after the glue and Remove syringe (operator 2026-12-06): the webcam's pictures of
+        each glued base plate / protomodule at the travel height, over its center and
+        GLUE_PIC_SIDE_MM to each side along the picture's short side (the webcam sees ~210 x 118 mm
+        there; a module is ~190 mm across), saved in GLUE_PIC_DIR/<date>/<protomodule|module>/<name>/
+        with an info file. ids: _db_ids() taken at the start; comp_results {(slot, pos): the part's
+        measurement}. A failed position is said and skipped; ABORT stops."""
+        import cv2
+        if self.g.dry_run:
+            return "glue pictures: none in dry run"
+        c = self.wc_cal
+        if c is None:
+            self.say("glue pictures: not taken (the webcam is not calibrated)")
+            return "glue pictures: webcam not calibrated"
+        self._follow("Dispense")
+        kind = "protomodule" if "proto" in str(typ).lower() else "module"
+        base = self.GLUE_PIC_DIR if not self.g.is_simulated else os.path.join(self._agent_dir(), "glue_pictures")
+        v = np.asarray(c.A, float).dot([0.0, 1.0])
+        v = v / (np.linalg.norm(v) or 1.0)
+        lim = {k: (self.g.cfg.axes[k].low, self.g.cfg.axes[k].high) for k in ("x", "y")}
+        saved = []
+        for p in glue_plans:
+            key = (int(p["slot"]), int(p["position"])) if p.get("slot") else None
+            where = dispense.where(p)
+            try:
+                name, how = self._glue_pic_name(typ, key, ids, (comp_results or {}).get(key))
+                cx, cy = float(p["center"][0]), float(p["center"][1])
+                s = self.GLUE_PIC_SIDE_MM
+                heads = {}
+                for n, t in (("center", (cx, cy)), ("side_a", (cx - s * v[0], cy - s * v[1])),
+                             ("side_b", (cx + s * v[0], cy + s * v[1]))):
+                    h = c.head_for(t)
+                    if all((lo is None or lo <= h[i]) and (hi is None or h[i] <= hi)
+                           for i, (lo, hi) in enumerate((lim["x"], lim["y"]))):
+                        heads[n] = (float(h[0]), float(h[1]))
+                if not heads:
+                    self.say("glue pictures %s: out of the webcam's reach" % where)
+                    continue
+                imgs = webcam.take_pictures(self.g, self._webcam(), heads, say=self.say)
+                now = datetime.datetime.now()
+                d = os.path.join(base, now.strftime("%Y-%m-%d"), kind, name)
+                os.makedirs(d, exist_ok=True)
+                stamp = now.strftime("%H%M%S")
+                files = {}
+                for n, img in imgs.items():
+                    f = "%s_%s.jpg" % (stamp, n)
+                    cv2.imwrite(os.path.join(d, f), img, [int(cv2.IMWRITE_JPEG_QUALITY), 92])
+                    files[n] = {"file": f, "head_xy": list(heads[n]), "head_z": 0.0}
+                info = {"time": now.isoformat(timespec="seconds"), "type": typ, "kind": kind, "name": name,
+                        "named_from": how, "slot": key[0] if key else None, "position": p["position"],
+                        "tray": p["tray"], "pattern": p.get("pattern"), "center": [float(x) for x in p["center"]],
+                        "db_record": (ids or {}).get(key), "pictures": files,
+                        "webcam_calibration": c.to_dict()}
+                with open(os.path.join(d, "%s_info.json" % stamp), "w") as fh:
+                    json.dump(info, fh, indent=1, default=str)
+                self.say("glue pictures %s: %d saved in %s (%s)" % (where, len(files), d, how))
+                saved.append(d)
+            except Exception as e:
+                if not self.g.armed:
+                    raise                          # ABORT
+                self.g.log.error("glue pictures %s: %s", where, e)
+                self.say("glue pictures %s: not taken (%s)" % (where, e))
+        return "glue pictures: %d position(s)" % len(saved)
 
     def _webcam_mark(self, tray_id, fid):
         """The gantry X, Y of an assembly tray fiducial: measured in this session, else its last record."""
@@ -4605,7 +4815,7 @@ class JogCamApp:
         r_ = row(parent=pf)
         self.db_name_lbl = lab(r_, "", width=18, font=("Segoe UI", 9, "bold"))
         entry(r_, "stack_name", 20)
-        ttk.Button(r_, text="Next number", width=12, command=self.db_next).pack(side="left", padx=(0, 6))
+        # no "Next number" (operator 2026-12-06): the name is the one on the QR label, scanned
         lab(r_, "(scan the QR code; no hyphens)", style="Help.TLabel")
         r_ = row(parent=pf)
         lab(r_, "assembly tray ID")
@@ -4788,25 +4998,6 @@ class JogCamApp:
             self.dbv["rel_hum"].set("%.1f" % r["rel_hum"])
             self.db_info.configure(text="T/RH: %s" % db.describe(r))
         self._db_bg("T/RH", lambda: db.temperature_humidity(timeout_s=5.0), done)
-
-    def db_next(self):
-        try:
-            rec = self._db_record()
-            dbrecord.prefix(rec)
-        except Exception as e:
-            self.db_info.configure(text="next number: %s" % e)
-            return
-        if rec["ass_type"] == "module" and dbrecord.module_name_for(rec["base_layer_id"]):
-            self.dbv["stack_name"].set(dbrecord.module_name_for(rec["base_layer_id"]))
-            self.db_info.configure(text="module name: the protomodule's, P -> M")
-            return
-        if self._db_no_database("next number"):
-            return
-
-        def done(name):
-            self.dbv["stack_name"].set(name)
-            self.db_info.configure(text="next free name: %s (check it against the QR code)" % name)
-        self._db_bg("next number", lambda: dbrecord.next_name(rec), done)
 
     def _db_records(self):
         """[(key, record)] of every position with a record (_db_all_keys); raises on a bad field."""
@@ -5118,6 +5309,7 @@ class JogCamApp:
         return self._measuring(s, self._measure_comp_steps, s, save, axis)
 
     def _measure_comp_steps(self, s, save, axis):
+        self._follow("Component", lambda: self._op_select_comp(s))       # the panel follows the run
         self._show_run_feature(s.feature)
         todo, kept = s.start_measure_all()
         self._say_kept(s, todo, kept)
@@ -5133,13 +5325,13 @@ class JogCamApp:
             # operator 2026-12-03: report rather than guide the microscope to a wrong spot
             first = [n for n in todo if n not in s.measured][:1]
             self._op_wait(why="%s: %s; its outline's guess can be mm off. Find %s with the microscope (Go to, jog, "
-                              "Align), Record it, then Hand back" % (s.label, s.webcam_unconfirmed,
+                              "Align), Record it, then Resume" % (s.label, s.webcam_unconfirmed,
                                                                      first[0] if first else "the first fiducial"),
                           select=lambda: self._op_select_comp(s), help_for=(s, first[0] if first else None))
         sel = lambda: self._op_select_comp(s)
-        s.interrupt = self.op_control.is_set          # Take control stops a look-around (2026-11-25)
+        s.interrupt = self.op_control.is_set          # Pause stops a look-around (2026-11-25)
         for name in todo:
-            self._op_wait(select=sel)              # Take control pressed: wait here
+            self._op_wait(select=sel)              # Pause pressed: wait here
             if name in s.measured:                 # recorded by the operator meanwhile
                 continue
             s.now_fid = name
@@ -5150,7 +5342,7 @@ class JogCamApp:
                 # not found (in view, nor in the images around): the operator finds it
                 if self.g.dry_run:
                     raise
-                self._op_wait(why="%s %s: %s -- find it (jog; Focus, Detect, Center), Record it, then Hand back"
+                self._op_wait(why="%s %s: %s -- find it (jog; Focus, Detect, Center), Record it, then Resume"
                               % (s.label, name, e), select=sel, help_for=(s, name))
                 if name in s.measured:
                     continue

@@ -165,12 +165,6 @@ def test_push_refuses_or_rolls_back():
     assert c.statements()[-1] == "ROLLBACK" and "COMMIT" not in c.statements()
 
 
-def test_next_name():
-    assert R.next_name(_proto(), conn=FakeConn(max_serial=154)) == "320PLF3WDTT0155"
-    assert R.next_name(_proto(), conn=FakeConn(max_serial=None)) == "320PLF3WDTT0001"
-    assert R.next_name(_module(), conn=FakeConn()) == "320MLF3WDTT0155"             # the protomodule's serial
-
-
 def test_from_assembly_save_and_remember(tmp_path):
     rec = R.from_assembly(R.new("module"), "Protomodule LD Full", 2, 2, "3", {"component_tray": "2"},
                           NOW - datetime.timedelta(minutes=30), NOW)

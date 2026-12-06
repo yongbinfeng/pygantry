@@ -230,7 +230,7 @@ def check(rec):
         errors.append(str(e))
     name = _clean(rec.get("stack_name"))
     if not name:
-        errors.append("no %s (scan the QR code, or Next number)" % label(rec, "stack_name"))
+        errors.append("no %s (scan the QR code)" % label(rec, "stack_name"))
     elif parse_name(name) is None:
         errors.append("%s %r is not a name like 320PLF3WDTT0001 (15 characters, no hyphens)"
                       % (label(rec, "stack_name"), name))
@@ -471,25 +471,6 @@ def _close(conn, own):
             conn.close()
         except Exception:
             pass
-
-
-def next_name(rec, conn=None, timeout_s=5.0):
-    """The next free name for this kind (read-only): the largest serial with this prefix + 1
-    (postgres_tools.find_largest_suffix). A module takes its protomodule's serial instead."""
-    if rec["ass_type"] == "module" and module_name_for(rec.get("base_layer_id")):
-        return module_name_for(rec["base_layer_id"])
-    pre = prefix(rec)
-    table, col = ("proto_assembly", "proto_name") if rec["ass_type"] == "proto" else ("module_assembly", "module_name")
-    conn, own = _own(conn, timeout_s)
-    try:
-        r = conn.run("SELECT MAX(CAST(RIGHT(%s, 4) AS INTEGER)) FROM %s WHERE REPLACE(%s, '-', '') LIKE :p"
-                     % (col, table, col), p=pre + "%")
-    except Exception as e:
-        raise db.DBError("next number: %s: %s" % (type(e).__name__, e))
-    finally:
-        _close(conn, own)
-    last = r[0][0] if r and r[0][0] is not None else 0
-    return "%s%04d" % (pre, int(last) + 1)
 
 
 def lookup(rec, conn=None, timeout_s=5.0):

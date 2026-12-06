@@ -117,7 +117,7 @@ JOBS = {
     # helping a run that waits for help (GET /status operator_control.agent_may_help): snapshot, jog, jog_z,
     # align and record then run inside it, on the part it waits on ({fiducial} defaults to the one asked;
     # record only what is detected), until hand_back; refused once the operator acts
-    "hand_back": "Helping a run: Hand back (the run goes on) once the fiducial is recorded",
+    "hand_back": "Helping a run: Resume (the run goes on) once the fiducial is recorded",
     "stop_run": "Helping a run: Stop run (it ends there)",
 }
 

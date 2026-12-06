@@ -621,11 +621,12 @@ def check_targets(targets, need_comp_tray=False):
     return sorted(targets, key=lambda t: (int(t["slot"]), int(t["pos"])))
 
 
-def run_many(g, plans, say=None, stop=None, ask=None, remove=True, measure=True):
+def run_many(g, plans, say=None, stop=None, ask=None, remove=True, measure=True, pause=None):
     """Several positions in one run (operator 2026-11-24): Secure syringe once (at the first
     plan's tray), the glue on each plan in turn, then Remove syringe once (remove=False: the
-    caller does it, as the assembly). Returns the time (time.monotonic) each position's glue
-    ended."""
+    caller does it, as the assembly). pause(next_step): between positions, before stop() (the
+    GUI's Pause, 2026-12-06; never inside a position's glue). Returns the time
+    (time.monotonic) each position's glue ended."""
     say = say or (lambda s: None)
     stop = stop or (lambda: False)
     if not plans:
@@ -638,6 +639,8 @@ def run_many(g, plans, say=None, stop=None, ask=None, remove=True, measure=True)
     ends = []
     try:
         for i, p in enumerate(plans):
+            if i and pause is not None:
+                pause("the glue on %s" % where(p))
             if i and stop():
                 raise DispenseError("stopped by the operator before %s%s" % (
                     where(p), "; the glue is on %s" % ", ".join(where(q) for q in plans[:i])))

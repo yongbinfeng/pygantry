@@ -63,9 +63,11 @@ open in only one program.
 .venv\Scripts\python.exe -m pygantry.apps.jogcam --live    real gantry, may move
 ```
 
-Then **Go live**, **Arm**, **Enable** and **Home** (Z first, then X, U and Y together, U to
-90°). After an E-stop: check the gantry, then **Ack faults**, **Arm**, **Enable**, and
-**Home** if anything was moved by hand.
+Then **Go live**, **Arm** and **Home** (Z first, then X, U and Y together, U to 90°). Arm
+also clears the axes' faults and enables the motors. After an E-stop: check the gantry, then
+**Arm**, and **Home** if anything was moved by hand. The **Joystick** box next to the jog
+buttons turns the hardware joystick on while ticked; pygantry's own moves are refused
+meanwhile, and ABORT turns it off.
 
 ## Safety
 
@@ -83,11 +85,14 @@ Then **Go live**, **Arm**, **Enable** and **Home** (Z first, then X, U and Y tog
   **Move**; Cancel sends nothing. Unticked, motions go without the dialog. The operator's own
   steps always ask: Secure syringe, Remove syringe, Check o-ring (every part), a centre check or sensor ID that needs an eye, Record by eye. The assembly
   checklist asks in safe mode only.
-- **Taking over.** **Take control** makes a running Measure all wait at its next fiducial.
-  The operator jogs, aligns and records, then presses **Hand back** or **Stop run**. A fiducial
-  the program can't find hands control over by itself, and then an agent may help too (see Job
-  interface) until the operator does anything; Take control takes over from an agent. Take
-  control doesn't pause the glue or a pick and place: use ABORT there.
+- **Pause / Resume.** **Pause** makes a running job wait at its next safe step: a
+  measurement's next fiducial, or, in an assembly, glue or pick and place run, before its next
+  step (between glue positions, before each PUT, part and place), never in the middle of a
+  move, a glue line or a seal wait. Meanwhile the operator can jog, switch valves, align and
+  record; **Resume** goes on, or **Stop run** ends it. If the head was moved below the travel
+  height, Z goes up first, and the joystick is turned off. A fiducial the program can't find
+  pauses by itself, and then an agent may help too (see Job interface) until the operator does
+  anything; Pause takes over from an agent. The glue keeps curing while paused.
 - **Vacuum is never turned off automatically.** Closing the GUI with a valve ON asks: all off,
   leave them ON, or stay open.
 - **Logging.** Every move, valve, question, answer and error goes to `logs/<date>.log`.
@@ -124,13 +129,20 @@ controller). Room light off for the webcam. Then **Assemble** on the Assembly ta
    Silicons are checked until sealed; a hexaboard's line is switched without its sensor
    (hexaboards don't seal well).
 2. **Measure** (default; untick "measure first" to reuse this session's measurements): each
-   assembly tray, then each part, one at a time: webcam, then microscope. A silicon also gets
+   assembly tray (slot 1's first), then each part, one at a time: webcam, then microscope.
+   The tabs follow the run by themselves (the tray or part being measured, then Dispense and
+   Pick & place); you can look at others meanwhile. A silicon also gets
    its centre check, CH1 check and ID; a hexaboard its label ID.
 3. **Checklist** (safe mode only), then **Secure syringe**: set the syringe on the pedestal,
    tighten it, OK.
 4. **Glue** on every position. The Dispense tab's glue timer runs from the syringe secured to
    the last line.
 5. **Remove syringe**: the head goes over the syringe spot at the travel height; take it off, OK.
+   Then the webcam takes 3 pictures of each glued position (its centre and 50 mm to each side;
+   the webcam sees about 210 × 118 mm), saved in
+   `data/glue_pictures/<date>/<protomodule|module>/<name>/` with an info file. The name is the
+   DB record's, else (a module) its protomodule's with P → M, else the part's ID read when
+   measuring, else slot/pos. A failed picture never stops the run.
 6. **Pick and place** on every position, in the glue's order: pick up the PUT, pick up the part
    (then Check o-ring), place it. The o-ring vacuum keeps holding the PUT while
    the glue cures.
@@ -216,7 +228,8 @@ Dispense tab and the run, `dispense.py`: LabVIEW's Sensor Dispense with its prov
 - **Secure syringe** starts every glue run (the tip on the pedestal; the thickness isn't used
   there) and **Remove syringe** ends it (over the same XY at the travel height, no lowering).
 - **Dispense GLUE** covers every ticked position: measure their trays (when ticked), Secure
-  syringe, the glue on each, Remove syringe.
+  syringe, the glue on each, Remove syringe, then the webcam's pictures of the glue (as in
+  the assembly).
 - **No dry run.** To test without glue, run with an empty syringe.
 - When the tip really moves and arrives, against glue ON/OFF, is measured on every run
   (`out/dispense_timing/`).
@@ -270,8 +283,11 @@ pos 1 and 2. The Compression Sensor is inverted (ON at rest).
 - **Room T/RH:** read-only, the newest `temp_humidity` row for "Gantry Room", on the status
   lines and logged at the start of every run and Measure all.
 - **DB record tab** (`dbrecord.py`): LabVIEW's assembly record, one per position. The IDs read
-  on the gantry fill in by themselves. **Next number** gives the next name. **Check all** runs
-  LabVIEW's checks, as questions. **Push all** writes only when the operator confirms the
+  on the gantry fill in by themselves; the name is scanned from the QR label. **Check all**
+  runs LabVIEW's checks, as questions: the name against the type, the base plate and the
+  sensor (thickness, resolution) or the hexaboard against the type, a module's hexaboard ROC against
+  its protomodule's, a part used twice; and the database: the name already used, each part
+  known, unused or obsolete. **Push all** writes only when the operator confirms the
   rows; agents can't push. Every record is saved locally in `out/db_records/`. A record
   without IDs is a dummy: saved, never sent.
 - Connection: `assembly_data/Database Config/conn.txt` (LabVIEW's file, not in git).

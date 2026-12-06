@@ -257,3 +257,29 @@ def test_status_boxes_and_the_run_type(app_):
     app.session = None
     app._show_tray_records()
     assert app.tray_chips["TF"].page_state == "off"
+
+
+def test_trays_measured_slot_1_first():
+    """Operator 2026-12-06: the assembly trays are measured left to right (slot 1's first), whatever
+    their numbers (it was by tray number: tray 2 on slot 2 went before tray 3 on slot 1)."""
+    from pygantry.apps.jogcam import JogCamApp
+    targets = [{"slot": 2, "pos": 1, "tray": "2"}, {"slot": 1, "pos": 2, "tray": "3"},
+               {"slot": 1, "pos": 1, "tray": "3"}, {"slot": 2, "pos": 2, "tray": "2"}]
+    assert JogCamApp._trays_by_slot(targets) == ["3", "2"]
+    assert JogCamApp._trays_by_slot(targets[:1]) == ["2"]
+
+
+def test_glue_picture_folder_name():
+    """The glue pictures' folder (2026-12-06): the DB record's name, else a module's protomodule name
+    with P -> M, else the part's ID read when measuring, else slot/pos."""
+    from pygantry.apps.jogcam import JogCamApp
+    name = JogCamApp._glue_pic_name
+    ids = {(1, 1): {"stack_name": "320-MLF3WDTT0007", "base_layer_id": "", "top_layer_id": ""},
+           (1, 2): {"stack_name": "", "base_layer_id": "320PLF3WDTT0009", "top_layer_id": ""}}
+    hb = {"hexaboard_id": {"id": "320XLF4CQH00281"}}
+    assert name("Module LD Full", (1, 1), ids, hb) == ("320MLF3WDTT0007", "DB record name")
+    assert name("Module LD Full", (1, 2), ids, hb) == ("320MLF3WDTT0009", "protomodule name P -> M")
+    assert name("Module LD Full", (2, 1), ids, hb) == ("hexaboard_320XLF4CQH00281", "part ID read when measuring")
+    assert name("Protomodule LD Full", (1, 2), ids, {"sensor_id": {"id": "101276"}}) == (
+        "sensor_101276", "part ID read when measuring")
+    assert name("Protomodule LD Full", (2, 2), None, None) == ("slot2_pos2", "no ID yet")

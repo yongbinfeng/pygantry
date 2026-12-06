@@ -147,7 +147,8 @@ def _head_holds(g):
     return any(v.get(pickplace.TOOL[k][0]) for k in ("primary", "secondary"))
 
 
-def run_many(g, plans, say=None, ask=None, stop=None, start_z=None, checklist=True, glue=True):
+def run_many(g, plans, say=None, ask=None, stop=None, start_z=None, checklist=True, glue=True,
+             pause=None, stage=None, after_glue=None):
     """Assemble several positions in one run (operator 2026-11-24), with the trays and the
     components already measured: the checklist (safe mode), every tray and component held,
     the silicon center checks, Secure syringe once, the glue on every position, Remove syringe
@@ -164,9 +165,15 @@ def run_many(g, plans, say=None, ask=None, stop=None, start_z=None, checklist=Tr
     ask(title, text) -> bool: the operator's dialogs (None: no dialogs, e.g. a dry run).
     stop() -> True: stop before the next step (and between glue lines).
     start_z: {"put"/"comp"/"place": Z or None} where the slow lowering starts (None: default).
+    pause(next_step): called before each step (and between glue positions), before stop(): the
+    GUI's Pause waits there until Resume (operator 2026-12-06). stage(what, plan=None): "glue" or
+    "pick and place" starts (the GUI shows its tab). after_glue(plans): after Remove syringe, before
+    any pick and place (the GUI's webcam pictures of the glue, 2026-12-06); its errors never stop
+    the run, except ABORT.
     Returns {"positions": [{"slot", "pos", "contact", "glue_to_place_s", "skipped"}]}."""
     say = say or (lambda t: None)
     stop = stop or (lambda: False)
+    stage = stage or (lambda what, p=None: None)
     start_z = start_z or {}
     plans = check_many(list(plans))
     p0 = plans[0]
@@ -212,6 +219,8 @@ def run_many(g, plans, say=None, ask=None, stop=None, start_z=None, checklist=Tr
     glued = []
 
     def check(next_step):
+        if pause is not None:
+            pause(next_step)                       # Pause: waits here until Resume
         if stop():
             raise AssemblyError("stopped by the operator before %s%s" % (
                 next_step, "; the glue is on %s" % (", ".join(glued) if len(plans) > 1 else "the base plate")
@@ -236,17 +245,28 @@ def run_many(g, plans, say=None, ask=None, stop=None, start_z=None, checklist=Tr
             components.check_ch1(g, p["comp_result"], ask=ask, say=say)    # before any glue
     if glue:
         check("the glue")
+        stage("glue")
         ends = dispense.run_many(g, [p["glue"] for p in plans], say=say, stop=stop, ask=ask,
-                                 remove=False)                              # Secure syringe first
+                                 remove=False, pause=pause)                 # Secure syringe first
         glued = [where(p) for p in plans]
         check("removing the syringe")
         dispense.remove_syringe(g, p0["glue"], ask=ask, say=say)           # operator 2026-11-21
+        if after_glue is not None:                 # the webcam's pictures of the glue (2026-12-06)
+            check("the pictures of the glue")
+            try:
+                after_glue(plans)
+            except Exception as e:                 # never stops the run, except ABORT
+                if not g.armed and not g.dry_run:
+                    raise
+                g.log.error("assembly: glue pictures failed: %s", e)
+                say("assembly: glue pictures not taken (%s); going on" % e)
     else:
         ends = [None] * len(plans)
 
     out = []
     for p, t_glue in zip(plans, ends):
         sel = p["selection"]
+        stage("pick and place", p)
         while True:
             try:
                 contact = _pick_and_place(g, p, check, say, ask, start_z)

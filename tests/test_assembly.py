@@ -202,6 +202,35 @@ def test_two_positions_in_one_run(cfg, fast, quick_glue):
         assembly.check_many([plans[0], plans[0]])
 
 
+def test_run_hooks_pause_stage_and_glue_pictures(cfg, fast, quick_glue):
+    """Operator 2026-12-06: Pause waits before every step (and between glue positions); the GUI is
+    told when the glue and each pick and place start (its tabs follow); the glue pictures come after
+    Remove syringe and before the first PUT; a failing picture step never stops the run."""
+    g, w = _sim(cfg)
+    plans = [assembly.plan(TRAY3, HB, "Module LD Full", 1, 1, 0.3),
+             assembly.plan(TRAY3, HB2, "Module LD Full", 1, 2, 0.3)]
+    physics_many(g, w, plans)
+    events, said = [], []
+
+    def pictures(pl):
+        events.append(("pictures", len(pl), len(g.motion.history)))
+        raise RuntimeError("no webcam")
+    r = assembly.run_many(g, plans, ask=lambda t, x: events.append(("ask", t)) or True, checklist=False,
+                          say=said.append, pause=lambda nxt: events.append(("pause", nxt)),
+                          stage=lambda what, p=None: events.append(("stage", what)), after_glue=pictures)
+    assert not any(x["skipped"] for x in r["positions"])
+    names = [e[1] for e in events]
+    assert names.index("the glue") < names.index("glue") < names.index("the glue on slot 1 pos 2 (tray 3)")
+    i = names.index("Remove syringe")
+    assert names[i + 1:i + 3] == ["the pictures of the glue", 2]                 # pause, then the pictures
+    assert names[i + 3:i + 5] == ["pick and place", "picking up the PUT"]
+    assert names.count("pick and place") == 2 and names.count("placing") == 2
+    assert any("glue pictures not taken (no webcam); going on" in x for x in said)
+    first_put = min(k for k, e in enumerate(g.motion.history) if e[0] == "move_abs" and set(e[1]) == {"X", "Y"}
+                    and e[1]["X"] == pytest.approx(plans[0]["put"][0]))
+    assert events[i + 2][2] <= first_put                                        # before the first PUT
+
+
 def test_pick_and_place_all_without_glue(cfg, fast, quick_glue):
     """Operator 2026-12-04 (the Pick & place tab's "Pick & place all"): every position's PUT, part,
     place in one run, as an assembly without Secure syringe, the glue and Remove syringe."""
@@ -520,7 +549,7 @@ def test_silicon_center_check_before_the_glue_and_syringe(cfg, monkeypatch):
     events = []
     monkeypatch.setattr(components, "check_center", lambda g, r, ask=None, say=None: events.append("center"))
 
-    def fake_dispense(g, plans, say=None, stop=None, ask=None, remove=None):
+    def fake_dispense(g, plans, say=None, stop=None, ask=None, remove=None, pause=None):
         events.append("glue")                                     # run_many: Secure syringe, then the glue
         raise assembly.AssemblyError("stop the test here")
     monkeypatch.setattr(dispense, "run_many", fake_dispense)

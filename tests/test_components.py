@@ -882,14 +882,14 @@ def test_gui_operator_takes_over_when_a_fiducial_is_not_found(cfg, monkeypatch, 
         app.comp_step("align", 0)
         app.comp_step("record", 0)
         assert until(lambda: "FD1" in s.measured and app.op_jobs.empty())
-        assert app.op_waiting                             # still the operator's until Hand back
+        assert app.op_waiting                             # still the operator's until Resume
         app.hand_back()
         assert until(lambda: not app.busy)
         assert set(s.measured) == set(s.NAMES) and s.result is not None
         assert abs(s.measured["FD1"][0] - t[0]) < 0.01 and abs(s.measured["FD1"][1] - t[1]) < 0.01
         app._drain_messages()
         log = app.msg.get("1.0", "end")
-        assert "OPERATOR CONTROL" in log and "handed back" in log and "done" in log
+        assert "OPERATOR CONTROL" in log and "resumed" in log and "done" in log
         assert not app.op_control.is_set() and until(lambda: app.op_take_btn.cget("state") == "normal")
         # Take control while nothing runs: only refuses remote jobs; Stop run: the run ends there
         app.take_control()
