@@ -247,6 +247,14 @@ without the syringe and the glue. Below it, one position step by step (1, 2, 3, 
   tray hold-downs and a silicon's line. A wait for a release (the sensor reading off) stops
   after 15 s. On any error nothing is released, and ABORT stops a wait without releasing
   anything.
+- **One vacuum supply for every line.** A line that is ON but not sealed leaks, for example a
+  hexaboard that doesn't sit flat on its tray line, and that weakens the vacuum of every other
+  line. In the 2026-12-06 test, with the head down on PUT 1: no leaking line, it sealed in about
+  1 s; one leaking board, slowly or not within 20 s; two, never. That is why some module runs
+  stopped at the first PUT pick-up. Once the head has sealed, it stays sealed when the leaks
+  reopen (the switches probably need more vacuum to turn ON than to stay ON). So a "not sealed"
+  message lists first the lines that are ON but not sealed. On the Vacuum tab, an ON line whose
+  sensor light is off is leaking.
 - **Tray hold-downs** (LabVIEW's Region Valves 0-3: assembly tray slot 1, component tray slot
   1, assembly tray slot 2, component tray slot 2) are turned on before anything moves and
   never off, except by **All valves OFF**.

@@ -165,6 +165,41 @@ def test_head_vacuum_keeps_checking_until_sealed(cfg, fast, monkeypatch):
                 assert g.positions()["z"] == pytest.approx(w.contact_z, abs=TOL_LOWER)   # still down
 
 
+def test_not_sealed_message_names_leaking_lines(cfg, fast, monkeypatch):
+    """2026-12-06: the head never sealed on PUT 1 while two hexaboards leaked on their tray lines
+    (one vacuum supply for every line). The not-sealed message names the lines that are ON but
+    not sealed, first (the status line shows its first 240 characters); a sealed line, and the
+    line being waited on, are not named."""
+    import threading
+    monkeypatch.setitem(pp.SETTINGS, "vacuum_timeout_s", 0.2)
+    g, w = _sim(cfg)
+    for n in (1, 3, 4):
+        g.valve(pp.region_lines(cfg, 2, n)[0], True)
+    w.stuck.update({pp.region_lines(cfg, 2, 3)[1], pp.region_lines(cfg, 2, 4)[1], pp.TOOL["primary"][1]})
+    assert pp.leaking_lines(g) == ["component tray 2 pos 1 (line 3)", "component tray 2 pos 2 (line 4)"]
+    w.contact_z = PUT_Z + 0.3
+    said = []
+    real = g.valve
+    monkeypatch.setattr(g, "valve", lambda n, on: (threading.Timer(0.7, g.abort).start()
+                                                   if n == pp.TOOL["primary"][0] and on else None) or real(n, on))
+    with pytest.raises(pp.PickPlaceError, match="ABORT while waiting for its seal"):
+        pp.pick_up_put(g, 1, say=said.append)
+    msg = [x for x in said if "not sealed after" in x]
+    assert msg and "ON but not sealed: component tray 2 pos 1 (line 3), component tray 2 pos 2 (line 4)" in msg[0]
+    assert "(line 1)" not in msg[0] and "Tool Primary (" not in msg[0]
+    assert msg[0].index("weakens the vacuum") < 240 and "still checking" in msg[0], msg[0]
+
+
+def test_vacuum_lines_cover_every_line(cfg):
+    """The leak list knows every line with a sensor: the head (2), the hold-downs (4), the
+    component lines and the o-ring lines (4 each), with the operator's tray/position names."""
+    lines = pp.vacuum_lines(cfg)
+    assert len(lines) == 14 and len({v for v, s, l in lines}) == 14
+    labels = [l for v, s, l in lines]
+    assert "component tray 1 pos 2 (line 2)" in labels and "o-ring slot 2 pos 1 (line 3)" in labels
+    assert "component tray hold-down slot 2" in labels
+
+
 def test_place_keeps_checking_the_o_ring_until_sealed(cfg, fast, monkeypatch):
     """Operator 2026-12-04 (tray 3 pos 1 sealed only after the 15 s timeout had stopped the run):
     the o-ring after a place is checked until it seals, the operator told every vacuum_timeout_s,

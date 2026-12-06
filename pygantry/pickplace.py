@@ -149,7 +149,10 @@ def _wait_on(g, valve, sensor, what, say, check, meanwhile, on_abort, tag="pick&
     part vacuum on silicon 101276, and Tool Primary on a module's PUT 1 with the glue out on all
     four; each read ON a little later). Every vacuum_timeout_s without the seal the operator is
     told (check, meanwhile); once sealed it carries on. ABORT (it disarms) stops the wait:
-    PickPlaceError, nothing released (on_abort says what stays)."""
+    PickPlaceError, nothing released (on_abort says what stays).
+    The message names the other lines that are ON but not sealed (leaking_lines), first: every
+    line shares one vacuum supply, so a leak elsewhere can keep this one from sealing (2026-12-04
+    and 12-06: the head never sealed on PUT 1 while two hexaboards leaked on their tray lines)."""
     g.valve(valve, True)
     t0 = time.monotonic()
     every = float(SETTINGS["vacuum_timeout_s"])
@@ -164,8 +167,14 @@ def _wait_on(g, valve, sensor, what, say, check, meanwhile, on_abort, tag="pick&
             n = int((time.monotonic() - t0) // every)
             if n > told:
                 told = n
-                msg = ("%s (%s) not sealed after %.0f s: %s; still checking, %s (ABORT to stop)"
-                       % (what, sensor, n * every, check, meanwhile))
+                leaks = leaking_lines(g, exclude=(valve,))
+                if leaks:                  # first, so the status line shows them (it is cut at 240)
+                    msg = ("%s (%s) not sealed after %.0f s. ON but not sealed: %s: a leak weakens the vacuum "
+                           "of every line, the likely cause. Else %s; still checking, %s (ABORT to stop)"
+                           % (what, sensor, n * every, ", ".join(leaks), check, meanwhile))
+                else:
+                    msg = ("%s (%s) not sealed after %.0f s: %s; still checking, %s (ABORT to stop)"
+                           % (what, sensor, n * every, check, meanwhile))
                 g.log.warning("%s%s", tag, msg)
                 say(tag + msg)
             continue
@@ -174,6 +183,35 @@ def _wait_on(g, valve, sensor, what, say, check, meanwhile, on_abort, tag="pick&
             g.log.info("%s%s sealed after %.0f s", tag, what, dt)
             say("%s%s sealed after %.0f s; carrying on" % (tag, what, dt))
         return True
+
+
+def vacuum_lines(cfg):
+    """[(valve, sensor, label)] of every vacuum line that has a sensor: the head (Tool Primary /
+    Secondary), the tray hold-downs, the component lines and the o-ring lines."""
+    out = [TOOL["primary"] + ("Tool Primary (the PUT on the head)",),
+           TOOL["secondary"] + ("Tool Secondary (the part on the PUT)",)]
+    for (tray, slot), i in sorted(TRAY_HOLD.items(), key=lambda kv: kv[1]):
+        out.append(tray_lines(tray, slot) + ("%s tray hold-down slot %d" % (tray, slot),))
+    for region, name in ((2, "component tray %d pos %d (line %d)"), (1, "o-ring slot %d pos %d (line %d)")):
+        for n in (1, 2, 3, 4):
+            try:
+                out.append(region_lines(cfg, region, n) + (name % ((n + 1) // 2, 2 - n % 2, n),))
+            except (KeyError, PickPlaceError):        # a line missing from Valves.txt / Sensors.txt
+                pass
+    return out
+
+
+def leaking_lines(g, exclude=()):
+    """Labels of the lines whose valve is ON but whose sensor reads off: a leak, e.g. a hexaboard
+    that doesn't seal on its tray line. Every line shares one vacuum supply, so a leak weakens all
+    of them (2026-12-06 test, the head down on PUT 1: no leaking line, sealed in ~1 s; one, slow or
+    not within 20 s; two, never; once sealed, it stayed ON when they reopened). [] if unreadable."""
+    try:
+        valves, sensors = g.valves(), g.sensors()
+    except Exception:
+        return []
+    return [label for v, s, label in vacuum_lines(g.cfg)
+            if v not in exclude and valves.get(v) and not sensors.get(s)]
 
 
 def hold_trays(g, slot, say=None):
