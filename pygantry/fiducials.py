@@ -449,16 +449,48 @@ def _focus_fit(images, window_mm):
     return float(v) if z.min() <= v <= z.max() else None
 
 
+SWEEP_CLIMB_STEPS = 3        # the sweep's last images rising, each sharper than the one before ...
+SWEEP_CLIMB_ABOVE = 1.15     # ... and the end image 15% sharper than the sweep's median: the focus is just past
+                             #   the end, so the sweep goes on (live 2026-12-06, hexaboard FD5 predicted 1.1 mm
+                             #   high: 0, ..., 0, 20.4, 24.4, 27.8, 37.0 at the end, 63.06; the focus was 63.30)
+
+
+def _climbing_at_end(sc):
+    """+1 / -1: the sweep's images get sharper towards its high-Z / low-Z end, the end being the
+    sharpest (a real climb, not noise: SWEEP_CLIMB_STEPS rising, the end SWEEP_CLIMB_ABOVE x the
+    median); 0 otherwise."""
+    s = [float(v) for _, v in sc]
+    k = SWEEP_CLIMB_STEPS
+    if len(s) < k + 2:
+        return 0
+    med = float(np.median(s))
+    for d, tail in ((1, s[-(k + 1):]), (-1, s[k::-1])):
+        end = tail[-1]
+        if (end > 0 and end >= max(s) and all(b > a for a, b in zip(tail, tail[1:]))
+                and end >= SWEEP_CLIMB_ABOVE * med):
+            return d
+    return 0
+
+
 def careful_sweep(g, z0, say=None, what="focus", feature=None):
     """The careful sweep around z0 (+/- 0.3 mm, 13 images; per feature, FOCUS_BY_FEATURE: hexaboards
     +/- 0.9 mm, 19 images, on the FD ring's edge). When its sharpest image is at either
     end, nothing in view gives a focus (Gloria's run 2026-11-17: off the sensor, the sweep chose
     its end, 0.3 mm too high, and the look-around then ran there): back to z0, the predicted Z.
+    Unless the images clearly get sharper towards that end (_climbing_at_end): then the sweep goes
+    on that way, one step at a time while the images get sharper, at most as far again (live
+    2026-12-06: a hexaboard FD 1.1 mm from its predicted Z, the sweep stopping 0.24 mm short).
     Returns (z, [(z, score)], nothing_in_view)."""
     say = say or (lambda t: None)
     g.move(z=z0)
     setup = focus_setup(feature)
-    zb, sc = focus_sweep(g, half_range_mm=setup["sweep"][0], n=setup["sweep"][1], score_fn=setup["score"])
+    half, n = setup["sweep"]
+    zb, sc = focus_sweep(g, half_range_mm=half, n=n, score_fn=setup["score"])
+    d = _climbing_at_end(sc)
+    if d:
+        sc = _sweep_on(g, sc, d, half, n, setup["score"], what)
+        zb = float(best_focus([z for z, _ in sc], [v for _, v in sc]))
+        g.move(z=zb)
     best = max(range(len(sc)), key=lambda i: sc[i][1]) if sc else None
     empty = best in (0, len(sc) - 1)
     g.log.info("%s: careful sweep around Z %.4f: %s -> Z %.4f%s", what, z0,
@@ -469,6 +501,32 @@ def careful_sweep(g, z0, say=None, what="focus", feature=None):
         g.move(z=z0)
         return z0, sc, True
     return zb, sc, False
+
+
+def _sweep_on(g, sc, d, half, n, score_fn, what):
+    """The careful sweep's images go on past its end in direction d (+1: higher Z), its own step,
+    while each image is sharper than the last, at most `half` further. Returns all images,
+    sorted by Z."""
+    from .gantry import format_waypoints
+    pts = sorted((float(z), float(v)) for z, v in sc)
+    step = (pts[-1][0] - pts[0][0]) / max(1, n - 1)
+    most = max(1, int(round(half / step)))
+    z_end, last = (pts[-1] if d > 0 else pts[0])
+    here = g.positions()
+    g.confirm("Focus", "the images get sharper towards the sweep's end: on that way in steps of %.3f mm while they "
+              "get sharper (at most %d)" % (step, most) + NL
+              + format_waypoints([("now", here, ""), ("->", dict(here, z=z_end + d * most * step), "furthest")]))
+    added = []
+    for k in range(1, most + 1):
+        z = z_end + d * k * step
+        g.move(z=z)
+        v = float(score_fn(g.grab()))
+        added.append((z, v))
+        if v <= last:
+            break
+        last = v
+    g.log.info("%s: the sweep went on past Z %.4f: %s", what, z_end, ", ".join("%.4f:%.1f" % p for p in added))
+    return sorted(pts + added)
 
 
 def record(g, label, path=RECORDS_CSV, feature=""):

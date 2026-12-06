@@ -715,6 +715,29 @@ def test_nothing_in_view_keeps_the_predicted_z(cfg):
     assert abs(g.positions()["z"] - z0) < 1e-9                    # the look-around ran at the predicted Z
 
 
+def test_sweep_goes_on_when_sharper_at_its_end(cfg):
+    """Live 2026-12-06: a hexaboard FD 1.1 mm from its predicted Z; the careful sweep's last images
+    got sharper (0, ..., 0, 20.4, 24.4, 27.8, 37.0 at its end) yet it was called "nothing in view"
+    and the operator had to help. Now a clear climb at the end: the sweep goes on that way, while
+    the images get sharper, and finds the focus. Flat, noisy or empty ends still mean nothing."""
+    from pygantry import fiducials
+    g, truth = _sim(cfg, kind="LD Full sensor")
+    t = truth["CH1"]
+    zf = t[2]
+    z0 = zf - 0.45                                                # the focus 0.15 mm past the sweep's end
+    g.travel_to(t[0], t[1], z0)
+    said = []
+    zb, sc, empty = fiducials.careful_sweep(g, z0, say=said.append)
+    assert not empty and abs(zb - zf) < 0.03 and abs(g.positions()["z"] - zb) < 1e-6
+    assert len(sc) > 13 and not any("nothing to focus on" in m for m in said)
+    live = [0.0] * 15 + [20.4, 24.4, 27.8, 37.0]
+    assert fiducials._climbing_at_end(list(enumerate(live))) == 1
+    assert fiducials._climbing_at_end(list(enumerate(live[::-1]))) == -1
+    assert fiducials._climbing_at_end(list(enumerate([5.0, 5.1, 5.0, 5.2, 5.1, 5.3]))) == 0   # noise
+    assert fiducials._climbing_at_end(list(enumerate([5.0] * 4 + [5.1, 5.2, 5.3]))) == 0      # hardly sharper
+    assert fiducials._climbing_at_end(list(enumerate([0.0] * 19))) == 0                      # nothing
+
+
 def test_start_z_not_plausible_for_the_kind(tmp_path, monkeypatch):
     """LabVIEW's start file of component tray 1 has sensor-like Zs (~74.7) for the hexaboard
     (real: ~64.1): the newest pygantry measurement of a hexaboard gives the Z instead."""

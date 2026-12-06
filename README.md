@@ -188,7 +188,12 @@ Component tray 1 is TTU's folder `0`, tray 2 is folder `1`.
   Z 0; hexaboards at Z 40, webcam focus 65. Corrections are learned from every measured part,
   per height.
 - **Microscope:** the next fiducial is predicted from those recorded (shift, then shift and
-  turn). Focus steps until sharper is worse; hexaboard holes focus on the backlit edge. Each
+  turn). Focus steps until sharper is worse; hexaboard holes focus on the backlit edge. If that
+  doesn't settle, a careful sweep runs around the predicted Z: ±0.3 mm, or ±0.9 mm for
+  hexaboards. If the sweep is sharpest at one end, nothing is in view and the predicted Z is
+  kept. The exception is when the last images clearly get sharper towards that end: then the
+  sweep goes on that way until the sharpness peaks. This happened 2026-12-06: a hexaboard FD
+  was 1.1 mm from its predicted Z. Each
   fiducial starts at the exposure that last found it (`out/good_camera.json`), then the
   fallbacks in `machine.json`.
 - **Checks:** the 4 sides and 2 diagonals within 0.2 mm of nominal, then TTU's
