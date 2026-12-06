@@ -364,5 +364,5 @@ of ms when the PC is busy; rerun it alone. The read-only hardware test runs with
 
 This README describes pygantry as it is now. The dated development log (what was tried, the
 measurements behind each setting, the operator's decisions) is the README of commit
-`6f62531`: `git show 6f62531:README.md`. The 76 commits before the 2026-12-04 squash are kept
+`041eca4`: `git show 041eca4:README.md`. The 76 commits before the 2026-12-04 squash are kept
 on the gantry PC in the local tag `pre-squash-20261204`.
