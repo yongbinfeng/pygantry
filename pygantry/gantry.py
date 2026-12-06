@@ -56,6 +56,8 @@ class Gantry:
         self.is_simulated = simulated
         self.guard = Guard(cfg, motion, io)
         self._armed = False
+        self.abort_count = 0          # ABORTs so far; a job started before the last one is over
+        self._job = threading.local() # per thread: abort_count when its job (begin_job) started
         self._planned = {}            # dry-run: logical axis -> planned position
         self.plan = []                # dry-run: list of planned actions
         self._cam_lock = threading.Lock()
@@ -129,7 +131,24 @@ class Gantry:
     # ------------------------------------------------------------------ arm switch
     @property
     def armed(self):
-        return self._armed
+        """Armed, as the calling thread sees it: False inside a job that an ABORT ended, even
+        after Arm again (job_aborted)."""
+        return self._armed and not self.job_aborted
+
+    def begin_job(self):
+        """The calling thread starts a job (a GUI step or run): an ABORT from now on ends it.
+        Found live 2026-12-06: ABORT while a run read a hexaboard label (no motion for ~50 s),
+        Arm pressed meanwhile, and the run found the gantry armed at its next move and went on."""
+        self._job.abort_count = self.abort_count
+
+    def end_job(self):
+        self._job.abort_count = None
+
+    @property
+    def job_aborted(self):
+        """True in a thread whose job (begin_job) saw an ABORT: its commands are refused, Arm or not."""
+        n = getattr(self._job, "abort_count", None)
+        return n is not None and n != self.abort_count
 
     def arm(self):
         """Allow real motion/actuation (no effect in dry-run). Checks interlocks first."""
@@ -164,6 +183,10 @@ class Gantry:
         self.log.warning("disarmed")
 
     def _require_armed(self, what):
+        if self.job_aborted:
+            self.log.warning("refused %s: ABORT during this job", what)
+            raise SafetyError("%s refused: ABORT was pressed during this step, so it ends here "
+                              "(Arm does not resume it; start it again)" % what)
         if self.dry_run:
             return False                               # caller records the plan instead
         if not self._armed:
@@ -462,7 +485,7 @@ class Gantry:
 
     def _stop_reason(self):
         """Why a running move must be given up (None: carry on)."""
-        if not self._armed:
+        if not self._armed or self.job_aborted:
             return "ABORT"
         try:
             if self.motion.estop_active():
@@ -676,6 +699,7 @@ class Gantry:
         """Stop all motion now. Always allowed, armed or not, dry-run or not."""
         self.log.warning("ABORT")
         self._armed = False
+        self.abort_count += 1                           # the running job ends, Arm or not (begin_job)
         self.joystick_active = False
         if not self.dry_run:
             self.motion.abort()

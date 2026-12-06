@@ -73,7 +73,10 @@ meanwhile, and ABORT turns it off.
 
 - **One way to the hardware.** Everything goes through `Gantry`. It starts in dry-run, and
   nothing moves or switches until it is armed. **ABORT** (the red button or Esc) always
-  works and disarms. Arm refuses when the A3200 runs an axis as Virtual (drives off): power
+  works and disarms, and it is a full give up: the running step or run ends at its next gantry
+  command (it may finish a picture first), even if Arm is pressed again meanwhile; a run that
+  is paused or waits for the operator ends too. Arm again, then start it again. (Pause is
+  different: the run waits, and Resume goes on.) Arm refuses when the A3200 runs an axis as Virtual (drives off): power
   the drives, check the FireWire cable, reset the controller.
 - **Every move is checked:** e-stop, limits from `config/machine.json` (X 0-1250, Z 0-90 mm;
   at TTU Z+ is down and Z 0 is the top), speed caps, axes enabled and homed, at most 50 mm
@@ -126,8 +129,12 @@ trays, glue in the syringe, PUTs in their fixture, the microscope light on (its 
 controller). Room light off for the webcam. Then **Assemble** on the Assembly tab:
 
 1. **Vacuum ON:** both trays of each slot held down, and each part's component-tray line.
-   Silicons are checked until sealed; a hexaboard's line is switched without its sensor
-   (hexaboards don't seal well).
+   Silicons are checked until sealed; a hexaboard's line is switched without waiting for its
+   sensor (hexaboards don't seal well). Before any glue, the run gives the hexaboards up to 3 s
+   to seal. If any line is still not sealed, a "!! Hexaboard vacuum not sealed" dialog names
+   the tray and position of each one: OK goes ahead, Cancel stops (nothing glued or moved yet).
+   With two or more not sealed, it warns that the PUT pickup will probably fail (see "One
+   vacuum supply for every line" under Pick and place).
 2. **Measure** (default; untick "measure first" to reuse this session's measurements): each
    assembly tray (slot 1's first), then each part, one at a time: webcam, then microscope.
    The tabs follow the run by themselves (the tray or part being measured, then Dispense and

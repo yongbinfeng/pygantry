@@ -171,6 +171,58 @@ def test_safe_mode_off_skips_motion_dialogs_only(cfg, fast, quick_glue, monkeypa
         root.destroy()
 
 
+def _until(root, cond, timeout=30):
+    end = time.time() + timeout
+    while not cond() and time.time() < end:
+        root.update()
+        time.sleep(0.02)
+    return cond()
+
+
+def test_abort_is_a_full_give_up(cfg, monkeypatch, tk_root):
+    """2026-12-06 live: ABORT while the run read a hexaboard label (no motion for ~50 s), Arm
+    pressed, and the run went on. Operator: "abort should be a full give up". The run ends at its
+    next gantry command, Arm or not; a paused run ends at once; the next step runs again."""
+    import threading
+    g, w = _sim(cfg)
+    app, root, asked = _app(cfg, monkeypatch, tk_root, g)
+    reached, release, went_on = threading.Event(), threading.Event(), []
+
+    def run():
+        g.move(x=10)
+        reached.set()
+        release.wait(30)                          # "reading the label": no gantry command
+        g.move(x=20)
+        went_on.append(1)
+
+    def paused_run():
+        app._op_wait("the program needs the operator")
+        g.move(x=30)
+        went_on.append(2)
+    try:
+        assert app.submit("run", run) and reached.wait(30)
+        app.abort()
+        app.arm()                                 # at once, as on 12-06
+        assert g.armed                            # the GUI's thread: armed for the next step
+        release.set()
+        assert _until(root, lambda: not app.busy)
+        assert not went_on and app.step_state["last"].startswith("run: REFUSED")
+        assert app.submit("next", lambda: g.move(x=5) or "ok")
+        assert _until(root, lambda: not app.busy) and app.step_state["last"].startswith("next: done")
+        # a run waiting for the operator (or paused) ends too
+        assert app.submit("paused run", paused_run)
+        assert _until(root, lambda: app.op_waiting)
+        app.abort()
+        app.arm()
+        assert _until(root, lambda: not app.busy)
+        assert not went_on and app.step_state["last"].startswith("paused run: FAILED")
+        assert not app.op_control.is_set() and g.positions()["x"] == pytest.approx(5)
+    finally:
+        release.set()
+        app.release_ui()
+        root.destroy()
+
+
 def test_home_asks_only_in_safe_mode(cfg, monkeypatch, tk_root):
     g, w = _sim(cfg)
     app, root, asked = _app(cfg, monkeypatch, tk_root, g)

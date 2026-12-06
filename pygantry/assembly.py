@@ -229,9 +229,20 @@ def run_many(g, plans, say=None, ask=None, stop=None, start_z=None, checklist=Tr
     check("holding the trays and the component")
     for slot in sorted({p["selection"]["slot"] for p in plans}):
         pickplace.hold_trays(g, slot, say=say)                              # both trays, all the way through
+    hb = {}
     for p in plans:                    # a silicon: sealed before anything moves; a hexaboard: ON and go
         kind = p["comp_result"].get("kind") or COMPONENT_KIND.get(p["type"])
         pickplace.hold_component(g, p["selection"]["comp_line"], say=say, kind=kind)
+        if pickplace.is_hexaboard(kind):
+            sel = p["selection"]
+            hb[sel["comp_line"]] = "component tray %s pos %d (slot %d, line %d)" % (
+                p["comp_result"].get("component_tray", "?"), sel["pos"], sel["slot"], sel["comp_line"])
+    if hb:                             # not sealed: named, the operator confirms (2026-12-06)
+        try:
+            pickplace.hexaboard_seal_warning(g, hb, ask=ask, say=say, stop_note=(
+                "nothing glued or moved yet" if glue else "no pick and place done yet"))
+        except pickplace.PickPlaceError as e:
+            raise AssemblyError(str(e))
     for p in plans:
         cc = p["comp_result"].get("center_check") or {}
         if components.is_sensor(p["comp_result"]) and not cc.get("ok"):

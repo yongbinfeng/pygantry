@@ -470,6 +470,66 @@ def hold_component(g, vacuum_position, say=None, kind=None):
     return _hold(g, valve, sensor, what, say)
 
 
+HB_SETTLE_S = 3.0        # a hexaboard line that seals does so within ~1 s (2026-12-06 test)
+HB_LEAKS_PUT_FAILS = 2   # leaking lines from which the head's seal on a PUT failed (2026-12-06 test)
+
+
+def hexaboard_seal_warning(g, lines, ask=None, say=None, settle_s=None,
+                           stop_note="nothing glued or moved yet"):
+    """The hexaboard component lines are ON without waiting for their seal (hold_component), so a
+    run never stops on them. But every line shares one vacuum supply: with one leaking, the head's
+    seal on a PUT was slow; with two, it never came (2026-12-06 test). Operator 2026-12-06: warn,
+    naming the trays and positions not sealed, and with a confirmation go ahead.
+    lines: {line number 1..4: label}. Waits up to settle_s for them to seal (nothing moves), then
+    names those still off; with ask, the operator confirms (Cancel: PickPlaceError, nothing done
+    yet). Returns the labels not sealed ([] in a dry run or when the sensors can't be read)."""
+    say = say or (lambda t: None)
+    if g.dry_run or not lines:
+        return []
+    sensors = {n: region_lines(g.cfg, 2, n)[1] for n in lines}
+    end = time.monotonic() + float(HB_SETTLE_S if settle_s is None else settle_s)
+    while True:
+        try:
+            state = g.sensors()
+        except Exception as e:                       # a warning only: never stops the run
+            g.log.warning("hexaboard vacuum: sensors not read: %s", e)
+            return []
+        off = [n for n in sorted(lines) if not state.get(sensors[n])]
+        if not off or time.monotonic() >= end:
+            break
+        time.sleep(0.1)
+    if not off:
+        say("hexaboard vacuum: %s sealed" % ", ".join(lines[n] for n in sorted(lines)))
+        return []
+    names = [lines[n] for n in off]
+    g.log.warning("hexaboard vacuum NOT sealed: %s", ", ".join(names))
+    many = len(off) >= HB_LEAKS_PUT_FAILS
+    say("!! hexaboard vacuum NOT sealed: %s%s" % (", ".join(names), (
+        ": %d lines leak, the PUT pickup will probably not seal" % len(off)) if many else ""))
+    if ask is None:
+        return names
+    text = ("NOT sealed:\n%s\n\n"
+            "The run does not wait for a hexaboard's seal, but every vacuum line shares one supply: "
+            "a leaking line weakens the others, the head's seal on the PUT too.\n"
+            "%s\n"
+            "Reseat the board(s) (press flat) or check the line now if you want; the vacuum stays ON.\n\n"
+            "OK: go ahead.   Cancel: stop here (%s)."
+            % ("\n".join("  - " + n for n in names),
+               ("!! %d lines not sealed: the PUT pickup will probably fail (12-06 test: with two leaking "
+                "lines the head never sealed on the PUT).\n" % len(off)) if many else
+               "One line: the PUT pickup may be slow to seal.\n", stop_note))
+    if not ask("!! Hexaboard vacuum not sealed (%d)" % len(off), text):
+        raise PickPlaceError("stopped: hexaboard vacuum not sealed on %s" % ", ".join(names))
+    try:
+        state = g.sensors()
+        still = [lines[n] for n in off if not state.get(sensors[n])]
+    except Exception:
+        still = names
+    g.log.warning("hexaboard vacuum: the operator goes ahead; not sealed now: %s", ", ".join(still) or "none")
+    say("hexaboard vacuum: going ahead (operator); not sealed now: %s" % (", ".join(still) or "none"))
+    return still
+
+
 def _vacuum(g, valve, sensor, on):
     g.valve(valve, on)
     g.wait_sensor(sensor, on, timeout_s=SETTINGS["vacuum_timeout_s"])

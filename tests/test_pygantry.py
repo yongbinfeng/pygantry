@@ -286,6 +286,30 @@ def test_abort_disarms(sim):
         sim.move(x=1)
 
 
+def test_abort_ends_the_job_even_after_arm(sim):
+    """2026-12-06 live: ABORT while a run computed (no motion), Arm pressed, and the run went on.
+    A job that saw an ABORT is refused for good; another thread, and the next job, are not."""
+    import threading
+    sim.begin_job()
+    sim.move(x=1)
+    sim.abort()
+    sim.arm()                                      # armed again before the job's next command
+    assert sim.job_aborted and not sim.armed       # as the job sees it
+    with pytest.raises(SafetyError, match="ABORT was pressed"):
+        sim.move(x=2)
+    with pytest.raises(SafetyError, match="ABORT was pressed"):
+        sim.valve("Tool Primary Valve", True)
+    seen = []
+    t = threading.Thread(target=lambda: seen.append((sim.armed, sim.job_aborted)))
+    t.start(); t.join()
+    assert seen == [(True, False)]                 # the GUI's own thread: armed
+    sim.end_job()
+    sim.begin_job()                                # the next step moves
+    sim.move(x=2)
+    sim.end_job()
+    assert sim.positions()["x"] == pytest.approx(2)
+
+
 # ------------------------------------------------------------------ camera + fiducial_vision in simulation
 
 

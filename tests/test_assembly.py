@@ -231,6 +231,36 @@ def test_run_hooks_pause_stage_and_glue_pictures(cfg, fast, quick_glue):
     assert events[i + 2][2] <= first_put                                        # before the first PUT
 
 
+def test_hexaboard_not_sealed_warned_before_the_glue(cfg, fast, quick_glue, monkeypatch):
+    """Operator 2026-12-06: a hexaboard line that doesn't seal never stops the run by itself, but
+    it is named (tray and position) and the operator confirms before the glue; two or more: the
+    PUT pickup will probably fail. Cancel: stopped, nothing glued or moved, the vacuum left ON."""
+    monkeypatch.setattr(pp, "HB_SETTLE_S", 0.2)
+    g, w = _sim(cfg)
+    plans = [assembly.plan(TRAY3, HB, "Module LD Full", 1, 1, 0.3),
+             assembly.plan(TRAY3, HB2, "Module LD Full", 1, 2, 0.3)]
+    physics_many(g, w, plans)
+    for n in (1, 2):
+        w.stuck.add(pp.region_lines(cfg, 2, n)[1])            # both boards leak
+    asked, n_moves = [], len(g.motion.history)
+    with pytest.raises(assembly.AssemblyError, match="hexaboard vacuum not sealed"):
+        assembly.run_many(g, plans, ask=lambda t, x: asked.append((t, x)) or not t.startswith("!!"),
+                          checklist=False)
+    t, x = asked[-1]
+    assert t == "!! Hexaboard vacuum not sealed (2)" and "will probably fail" in x and "nothing glued" in x
+    assert "component tray %s pos 1 (slot 1, line 1)" % HB.get("component_tray", "?") in x
+    assert "pos 2 (slot 1, line 2)" in x
+    assert not any(e[0] in ("move_abs", "move_rel") for e in g.motion.history[n_moves:])   # nothing moved
+    assert all(g.io.valve_state[pp.region_lines(cfg, 2, n)[0]] for n in (1, 2))      # vacuum left ON
+    # one leaking board, OK: the run goes on
+    w.stuck.discard(pp.region_lines(cfg, 2, 1)[1])
+    del asked[:]
+    r = assembly.run_many(g, plans, ask=lambda t, x: asked.append((t, x)) or True, checklist=False)
+    assert asked[0][0] == "!! Hexaboard vacuum not sealed (1)" and "may be slow" in asked[0][1]
+    assert "line 2" in asked[0][1] and "line 1)" not in asked[0][1]
+    assert not any(x["skipped"] for x in r["positions"])
+
+
 def test_pick_and_place_all_without_glue(cfg, fast, quick_glue):
     """Operator 2026-12-04 (the Pick & place tab's "Pick & place all"): every position's PUT, part,
     place in one run, as an assembly without Secure syringe, the glue and Remove syringe."""

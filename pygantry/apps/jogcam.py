@@ -284,6 +284,7 @@ class JogCamApp:
         self.det = None
         self.det_time = 0.0
         self.busy = False
+        self.abort_pending = False     # ABORT pressed while a step ran: it ends at its next command
         self.measuring = None          # the tray / part session being measured now (its page button flashes)
         self._blink_on = self._blink_was = False
         self.jobs = queue.Queue()
@@ -1687,6 +1688,8 @@ class JogCamApp:
         st.update(job=name, text="started", t=time.time(), job_t=time.time())
         self.g.log.info("step [%s]: started", name)
         outcome = "done"
+        if outer is None:                          # an ABORT from now on ends this step, Arm or not
+            self.g.begin_job()
         try:
             res = fn(*args, **kw)
             if self.g.dry_run and self.g.plan:
@@ -1706,6 +1709,9 @@ class JogCamApp:
                                                                 _mmss(time.time() - st["job_t"])))
             if outer is not None:
                 st.update(outer)
+            else:
+                self.g.end_job()
+                self.abort_pending = False
 
     # ------------------------------------------------------------------ the operator's control
     def _help_open(self):
@@ -2346,12 +2352,30 @@ class JogCamApp:
 
     # ------------------------------------------------------------------ actions
     def abort(self):
+        """UI thread: stop all motion and end the running step for good (2026-12-06: Arm right
+        after ABORT let a run go on; operator: "abort should be a full give up"). ABORT while a
+        run is paused ends it too, its queued steps dropped. (Pause alone never ends a run.)"""
         self.disp_stop_flag = True
         try:
             self.g.abort()
-            self.say("ABORT sent, disarmed")
+            if self.busy:
+                self.abort_pending = True
+                self.say("ABORT sent, disarmed: the running step ends at its next gantry command "
+                         "(it may finish a picture first); Arm does not resume it")
+            else:
+                self.say("ABORT sent, disarmed")
         except Exception as e:
             self.say("ABORT error: %s" % e)
+        if self.op_control.is_set():
+            if self.op_waiting:
+                self.op_stop = True                    # the paused run ends ("stopped by the operator")
+            self.op_control.clear()
+            while True:
+                try:
+                    self.op_jobs.get_nowait()
+                except queue.Empty:
+                    break
+            self._op_show()
 
     def joystick_off(self):
         try:
@@ -2384,6 +2408,9 @@ class JogCamApp:
             return
         if not self.g.armed:
             self.say("arm: dry-run, nothing to arm")
+            return
+        if self.busy and getattr(self, "abort_pending", False):
+            self.say("armed for the next step; the aborted step still ends (at its next gantry command)")
             return
         if self.busy and not self.op_control.is_set():
             self.say("armed (a job is running: the faults and the motors' enable are left as they are)")
