@@ -399,34 +399,11 @@ def test_a_missed_first_corner_is_tried_again_from_the_second():
         assert math.hypot(out[n][0] - truth[n][0], out[n][1] - truth[n][1]) < 0.1, n
 
 
-def test_corners_centred_with_the_head_lowered():
-    """Operator 2026-12-03: the silicon's corners centred with the head at Z 60 (the picture 1.62x
-    larger), from an estimate 2 mm off: both found, the CH marks within 0.1 mm."""
-    o, th = (244.8, 1008.2), 180.0 + 0.6
-    truth = _ch(o, th)
-    model = {"W": 166.0, "fiducials": partmodel.to_frame(truth, SI), "corner_bias_samples": []}
-    est = _ch((o[0] + 1.5, o[1] - 1.2), th - 0.4)
-    said, heads = [], []
-
-    def take(h):
-        heads.append(h)
-        return _si_picture(h, o, th, head_z=60.0)
-    out, got = partmodel.center_corners(None, None, CAL, SI, model, est, 75.8, say=said.append, take=take,
-                                        head_z=60.0)
-    assert {r["corner"] for r in got.values()} == {"0", "5"}, said
-    assert all(r["head_z"] == 60.0 for r in got.values())
-    for n in truth:
-        assert math.hypot(out[n][0] - truth[n][0], out[n][1] - truth[n][1]) < 0.1, (n, said)
-    # centred: the corner at the picture's centre with the head lowered, not at Z 0's
-    for r in got.values():
-        c = CAL.project(r["head"], [r["xy"]], 75.8, 60.0)[0] if "head" in r else None
-        if c is not None:
-            assert math.hypot(c[0] - 960, c[1] - 540) < 40 * webcam.zoom(CAL, 75.8, 60.0), r
-
-
 def test_corner_centring_stays_lowered(cfg, monkeypatch):
-    """On the gantry (operator 2026-12-04): the head goes down once per corner, the centring moves
-    are made at Z 60, and it goes up again after each corner."""
+    """Operator 2026-12-03: the silicon's corners centred with the head at Z 60 (the picture 1.62x
+    larger), from an estimate 2 mm off: both found, the CH marks within 0.1 mm, each corner at the
+    picture's centre. On the gantry (operator 2026-12-04): the head goes down once per corner, the
+    centring moves are made at Z 60, and it goes up again after each corner."""
     from pygantry.gantry import Gantry
     g = Gantry.simulated(cfg, dry_run=False)
     g.arm(); g.enable(); g.home()
@@ -447,8 +424,14 @@ def test_corner_centring_stays_lowered(cfg, monkeypatch):
             return _si_picture((p["x"], p["y"]), o, th, head_z=p["z"])
     out, got = partmodel.center_corners(g, Cam(), CAL, SI, model, est, 75.8, head_z=60.0)
     assert {r["corner"] for r in got.values()} == {"0", "5"}
+    assert all(r["head_z"] == 60.0 for r in got.values())
     for n in truth:
         assert math.hypot(out[n][0] - truth[n][0], out[n][1] - truth[n][1]) < 0.1, n
+    # centred: the corner at the picture's centre with the head lowered, not at Z 0's
+    for r in got.values():
+        c = CAL.project(r["head"], [r["xy"]], 75.8, 60.0)[0] if "head" in r else None
+        if c is not None:
+            assert math.hypot(c[0] - 960, c[1] - 540) < 40 * webcam.zoom(CAL, 75.8, 60.0), r
     zt = float(g.cfg.travel_z)
     assert len(shots) > 2 and all(z == pytest.approx(60.0) for z in shots), shots   # centring moves, all at Z 60
     assert zs == [pytest.approx(v) for v in (60.0, zt, 60.0, zt)], zs

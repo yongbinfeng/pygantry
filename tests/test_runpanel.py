@@ -104,8 +104,7 @@ def test_db_records_per_position_and_actions_on_all(app_, monkeypatch):
     app.db_save()
     names = sorted(p.name.split("_")[0] for p in tmp.iterdir() if p.name.startswith("320PLF3WDTT015"))
     assert names == ["320PLF3WDTT0155", "320PLF3WDTT0156"]
-    app.db_push()                                                 # the simulator: no database
-    assert sent == [] and "simulator" in app.db_info.cget("text")
+    # (Push from the simulator sends nothing: test_dbrecord.test_db_record_tab)
     # an error in one record: nothing is sent, the record is named
     app.db_posvar.set("2:1"); app._db_pick(); app.dbv["stack_name"].set("bad-name")
     app.db_push()

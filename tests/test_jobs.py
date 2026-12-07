@@ -108,13 +108,8 @@ def test_gui_runs_jobs_through_its_own_handlers(cfg, fast, quick_glue, monkeypat
         _wait(app, root, job)
         assert job.state == "done" and "1 glue: 26 lines" in job.result and not asked   # no motion
         assert (app.tg_asm["tray"][1].get(), app.tray.get(), app.comp_kind.get()) == ("3", "3", "LD Full hexaboard")
-        physics(g, w, thickness=0.3)
-        _, job = b.submit("run_assembly", params)
-        _wait(app, root, job)
-        assert job.state == "done", (job.error, job.messages[-5:])
-        assert "contacts PUT" in job.result and any("placed" in m for m in job.messages)
-        assert {"Assembly: before the glue", "Dispense GLUE: Module LD Full, tray 3 pos 1", "Pick up PUT 1", "Pick up component",
-                "Place on tray 3 pos 1"} <= set(asked)                # the operator's confirmations
+        # (a run_assembly job: test_safe_mode_off_skips_motion_dialogs_only; the Assembly tab's run with
+        # its confirmations: test_assembly.test_gui_assembly_tab)
         # bad parameters: failed with the reason, nothing started
         _, job = b.submit("measure_component", {"kind": "LD Full nothing", "tray": "1", "position": "1"})
         _wait(app, root, job)
@@ -157,6 +152,7 @@ def test_safe_mode_off_skips_motion_dialogs_only(cfg, fast, quick_glue, monkeypa
         _, job = app.jobboard.submit("run_assembly", params)
         _wait(app, root, job)
         assert job.state == "done", (job.error, job.messages[-5:])
+        assert "contacts PUT" in job.result
         assert set(asked) == {"Secure syringe", "Remove syringe", "Check o-ring", "Assembly done"}   # no motion dialogs;
         #                       no checklist either with safe mode OFF (operator 2026-11-17)
         #                       (Pick and place: Check o-ring, an operator step)
@@ -351,10 +347,13 @@ def test_small_jobs_find_a_fiducial_like_the_operator(cfg, monkeypatch, tk_root)
         root.destroy()
 
 
-def test_dispense_job_glue_run_measures_timing(cfg, monkeypatch, tk_root):
-    """The Dispense tab's GLUE run as a remote job; the run reports its timing. glue=true is
-    required: there is no dry run (operator 2026-12-03)."""
-    from test_dispense import TRAY3 as T3
+def test_dispense_job_glue_run(cfg, monkeypatch, tk_root):
+    """The Dispense tab's GLUE run as a remote job, on a fake clock (the timing a real-time run
+    reports: test_dispense.test_run_measures_when_the_tip_really_moves). glue=true is required:
+    there is no dry run (operator 2026-12-03); so is the thickness."""
+    from pygantry import dispense
+    from test_dispense import FakeClock, TRAY3 as T3
+    monkeypatch.setattr(dispense, "time", FakeClock())
     g = _sim_plain(cfg)
     app, root, asked = _app(cfg, monkeypatch, tk_root, g)
     try:
@@ -374,7 +373,6 @@ def test_dispense_job_glue_run_measures_timing(cfg, monkeypatch, tk_root):
         _, job = b.submit("dispense", params)
         _wait(app, root, job, timeout=120)
         assert job.state == "done", (job.error, job.messages[-5:])
-        assert any("dispense timing: glue OFF" in m for m in job.messages)
         assert sum(c.startswith("DI") for c in g.dispenser.t.commands) == 2 * 12   # on and off, 12 lines
         assert app.disp_type.get() == "Protomodule LD Full" and app.disp_clear.get() == "10"
     finally:

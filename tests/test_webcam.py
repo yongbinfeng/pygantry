@@ -76,8 +76,7 @@ def test_tray_bf_c922_remounted():
     assert webcam.detect_mark(im, tpl=webcam.template(), ref=webcam.MARK["ref_px"]) is None
     bf, ref = webcam.MARK["more"][0][:2]
     assert webcam.detect_mark(cv2.imread(C922_1203_TF), tpl=webcam.template(bf), ref=ref) is None
-    m = webcam.detect_mark(cv2.imread(C922_1203_TF))                   # both templates: TF's point
-    assert m is not None and math.hypot(m[0] - 965, m[1] - 489.0) < 1
+    # (with both templates the TF picture gives TF's point: test_tray_fiducial_c922_remounted)
 
 
 def test_tray_chip_at_any_angle():

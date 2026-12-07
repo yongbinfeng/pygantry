@@ -13,8 +13,8 @@ NOW = datetime.datetime(2026, 11, 15, 15, 0, 0)
 class FakeConn:
     """Records every statement; `existing` are the (table, name) pairs the database already has."""
 
-    def __init__(self, existing=(), fail_on=None, max_serial=None):
-        self.calls, self.existing, self.fail_on, self.max_serial = [], set(existing), fail_on, max_serial
+    def __init__(self, existing=(), fail_on=None):
+        self.calls, self.existing, self.fail_on = [], set(existing), fail_on
 
     def run(self, sql, **kw):
         self.calls.append((" ".join(sql.split()), kw))
@@ -23,8 +23,6 @@ class FakeConn:
         if sql.startswith("SELECT 1 FROM "):
             table = sql.split()[3]
             return [[1]] if (table, kw["n"]) in self.existing else []
-        if sql.startswith("SELECT MAX"):
-            return [[self.max_serial]]
         if "RETURNING" in sql:
             return [[42]]
         return []

@@ -506,18 +506,6 @@ def test_all_valves_off_in_dry_run_only_plans(cfg):
     assert g.plan[-1] == ("all_valves_off",) and g.io.history == []
 
 
-def test_camera_settings_per_feature(cfg):
-    import numpy as np
-    g = Gantry.simulated(cfg, dry_run=False, scene=np.zeros((1944, 2592), np.uint8),
-                         mm_per_px=0.00044246 * np.eye(2))
-    assert g.apply_camera_for("Hexaboard FD")["exposure_us"] == 50000      # like LabVIEW 'HB circ'
-    assert g.apply_camera_for("Assembly Tray Circle")["exposure_us"] == 15000           # tray: 15 ms
-    assert g.apply_camera_for("LD Sensor Fiducial")["exposure_us"] == 5000              # silicon: 5 ms (operator, 12-03)
-    assert g.apply_camera_for("Hexaboard FD")["exposure_us"] == 50000                   # hexaboard: 50 ms
-    assert g.set_camera(exposure_us=30000, gain=2.0) == {"exposure_us": 30000.0, "gain": 2.0}
-    assert g.cam_settings["gain"] == 2.0
-
-
 def test_every_valve_has_its_vacuum_sensor(cfg):
     from pygantry.apps.jogcam import vacuum_sensor_for
     sensors = [n for n, _ in cfg.sensors.used()]

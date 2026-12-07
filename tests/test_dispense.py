@@ -41,9 +41,11 @@ def test_thickness_must_be_entered():
 def test_syringe_spot_does_not_depend_on_the_parts():
     """Operator 2026-11-16: LabVIEW secures the syringe at about 65.5 on tray 3 whatever the parts;
     the tip is set against the fixed pedestal, so a thicker part raises the glue height by its
-    thickness (the gap above the part stays the same)."""
-    z_s = dispense.syringe_spot(TRAY3)[2]
-    assert z_s == pytest.approx(65.617, abs=0.001)
+    thickness (the gap above the part stays the same). The spot: the tray's syringe row + the tip
+    offset (no thickness, no pedestal)."""
+    x, y, z_s = dispense.syringe_spot(TRAY3)
+    assert (x, y) == pytest.approx((594.9428997753633 + 167.526, 1101.3901675468014 + 127.408))
+    assert z_s == pytest.approx(75.71965071189497 - 10.103) and z_s == pytest.approx(65.617, abs=0.001)
     for t in (0.3, 1.6, 1.9):
         p = dispense.plan(TRAY3, 1, t)
         assert p["syringe"][2] == pytest.approx(z_s)
@@ -54,32 +56,15 @@ def test_syringe_spot_does_not_depend_on_the_parts():
     assert p["glue_z"] == pytest.approx(83.609, abs=0.25) and p["wait_z"] == pytest.approx(p["glue_z"] - 30)
 
 
-def test_first_move_turns_u_like_clearxyztheta_go(cfg, monkeypatch):
-    monkeypatch.setattr(dispense, "time", FakeClock())
-    g = _sim(cfg)
-    g._move_now({"u": 90.0})
-    n0 = len(g.motion.history)
-    p = dispense.plan(TRAY3, 1, 0.3)
-    dispense.run(g, p, secure=False)                  # the move to line 1 (no syringe spot first)
-    moves = [e for e in g.motion.history[n0:] if e[0] == "move_abs"]
-    # the head is at the top already: XY, then U (Straighten), then Z down
-    assert set(moves[0][1]) == {"X", "Y"} and moves[1][1] == {"U": pytest.approx(math.degrees(p["center"][3]))}
-    assert moves[1][2] == 25.0 and moves[2][1] == {"Z": pytest.approx(p["wait_z"])} and moves[2][2] == 15.0
-
-
-def test_module_pattern_read():
-    module = dispense.read_lines("Module LD Full")
-    assert len(module) == 26
-    assert module[0] == (8.39, 85.09, 15.4, 81.04)                  # first line of LD_Full_Module
-
-
 def test_timing_file_read():
+    """The module's timing file, with its pattern (26 lines: test_protomodule_pattern_and_timing)."""
+    lines = dispense.read_lines("Module LD Full")
+    assert lines[0] == (8.39, 85.09, 15.4, 81.04)                   # first line of LD_Full_Module
     t = dispense.read_timing("Module LD Full")
     assert (t["speed"], t["time_down_ms"], t["time_dispense_ms"]) == (15.0, 300.0, 30.0)
     assert len(t["pairs"]) == 26 and t["pairs"][0] == (2246.0, 576.0)
     assert t["speed"] == dispense.SETTINGS["Module LD Full"]["glue_speed"]
     # the second number is the line's drawing time at the glue speed (with acceleration)
-    lines = dispense.read_lines("Module LD Full")
     for (x1, y1, x2, y2), (_, ms) in zip(lines, t["pairs"]):
         assert 12 < math.hypot(x2 - x1, y2 - y1) / (ms / 1000.0) < 15.5
 
@@ -245,20 +230,6 @@ def test_failure_while_glue_is_on_turns_it_off(cfg, monkeypatch, abort):
     assert not g.dispensing and not g.dispenser.t.dispensing
 
 
-def test_stop_between_lines(cfg, monkeypatch):
-    monkeypatch.setattr(dispense, "time", FakeClock())
-    g = _sim(cfg)
-    calls = {"n": 0}
-
-    def stop():
-        calls["n"] += 1
-        return calls["n"] == 4
-
-    with pytest.raises(dispense.DispenseError, match="before line 4"):
-        dispense.run(g, dispense.plan(TRAY3, 1, 0.3), stop=stop)
-    assert not g.dispenser.t.dispensing
-
-
 def test_glue_timer_from_syringe_secured_to_last_line(cfg, monkeypatch):
     """Operator 2026-12-03: the time from the syringe secured to the last dispense line done
     (the glue on the last baseplate/silicon), said per position and at the end."""
@@ -315,6 +286,8 @@ def test_glue_positions_todo_busy_done_stopped(cfg, monkeypatch):
 
 
 def test_glue_timer_running_then_stopped(cfg, monkeypatch):
+    """The glue timer runs; a stop between lines (before line 4) ends the run with the glue off,
+    and the timer shows it stopped."""
     clock = FakeClock()
     monkeypatch.setattr(dispense, "time", clock)
     g = _sim(cfg)
@@ -327,8 +300,9 @@ def test_glue_timer_running_then_stopped(cfg, monkeypatch):
         calls["n"] += 1
         return calls["n"] == 4
 
-    with pytest.raises(dispense.DispenseError):
+    with pytest.raises(dispense.DispenseError, match="before line 4"):
         dispense.run(g, dispense.plan(TRAY3, 1, 0.3), stop=stop)
+    assert not g.dispenser.t.dispensing
     assert g.glue_clock["stopped"] is not None and g.glue_clock["done"] is None
     assert "(stopped)" in dispense.glue_clock_text(g)
 
@@ -351,12 +325,6 @@ def test_new_record_needs_compute_again(cfg):
     s.result = dict(TRAY3)
     s.record(g, "TF")
     assert s.result is None
-
-
-def test_syringe_spot():
-    x, y, z = dispense.syringe_spot(TRAY3)
-    assert (x, y) == pytest.approx((594.9428997753633 + 167.526, 1101.3901675468014 + 127.408))
-    assert z == pytest.approx(75.71965071189497 - 10.103)             # no thickness, no pedestal
 
 
 def test_gui_dispense_tab(cfg, monkeypatch, tk_root):
@@ -501,9 +469,11 @@ def test_glue_off_fires_during_a_blocking_line_move(cfg):
     assert not g.dispensing
 
 
-def test_speeds_as_labview(cfg, monkeypatch):
+def test_first_move_and_speeds_as_labview(cfg, monkeypatch):
     """LabVIEW speeds: travel Z up 30 (Clear.vi 100, controller clamp 30), XY 300 (dispense Move
-    Speed), Z down 15 (ClearXYZTheta Go); per line Z 14 down/up, glue 15, between lines 300."""
+    Speed), U 25, Z down 15 (ClearXYZTheta Go); per line Z 14 down/up, glue 15, between lines 300.
+    The first move turns U like ClearXYZTheta Go: XY, then U to the pattern's angle (Straighten),
+    then Z down to the waiting height; with the head at the top already, no Z up first."""
     monkeypatch.setattr(dispense, "time", FakeClock())
     g = _sim(cfg)
     g._move_now({"z": 70.0})                                 # start low, so the travel goes up first
@@ -515,6 +485,13 @@ def test_speeds_as_labview(cfg, monkeypatch):
     line = moves[4:8]
     assert line == [(("Z",), 14.0), (("X", "Y"), 15.0), (("Z",), 14.0), (("X", "Y"), 300.0)]
     assert moves[-1] == (("Z",), 30.0)                       # back up to the travel height
+    # again from the top, the head turned away (U 90): XY, then U (Straighten), then Z down
+    g._move_now({"u": 90.0})
+    n0 = len(g.motion.history)
+    dispense.run(g, p, secure=False)
+    moves = [e for e in g.motion.history[n0:] if e[0] == "move_abs"]
+    assert set(moves[0][1]) == {"X", "Y"} and moves[1][1] == {"U": pytest.approx(math.degrees(p["center"][3]))}
+    assert moves[1][2] == 25.0 and moves[2][1] == {"Z": pytest.approx(p["wait_z"])} and moves[2][2] == 15.0
 
 
 def test_dispenser_check_is_read_only(cfg):

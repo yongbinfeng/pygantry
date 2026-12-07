@@ -171,17 +171,38 @@ def physics_many(g, w, plans):
 
 def test_two_positions_in_one_run(cfg, fast, quick_glue):
     """Operator 2026-11-24: glue on every position (one Secure / Remove syringe), then pick and
-    place on every position in the same order, then home."""
+    place on every position in the same order, then home. The run's hooks (operator 2026-12-06):
+    Pause waits before every step (and between glue positions); the GUI is told when the glue and
+    each pick and place start (its tabs follow); the glue pictures come after Remove syringe and
+    before the first PUT; a failing picture step never stops the run."""
     g, w = _sim(cfg)
     plans = [assembly.plan(TRAY3, HB, "Module LD Full", 1, 1, 0.3),
              assembly.plan(TRAY3, HB2, "Module LD Full", 1, 2, 0.3)]
     physics_many(g, w, plans)
-    asked = []
-    r = assembly.run_many(g, plans, ask=lambda t, x: asked.append(t) or True)
+    events, said = [], []
+
+    def pictures(pl):
+        events.append(("pictures", len(pl), len(g.motion.history)))
+        raise RuntimeError("no webcam")
+    r = assembly.run_many(g, plans, ask=lambda t, x: events.append(("ask", t)) or True,
+                          say=said.append, pause=lambda nxt: events.append(("pause", nxt)),
+                          stage=lambda what, p=None: events.append(("stage", what)), after_glue=pictures)
+    asked = [e[1] for e in events if e[0] == "ask"]
     assert asked == ["Assembly: before the glue", "Secure syringe", "Remove syringe", "Check o-ring", "Check o-ring",
                      "Assembly done"]
     assert [(x["slot"], x["pos"], x["skipped"]) for x in r["positions"]] == [(1, 1, False), (1, 2, False)]
     assert g.pp_positions == {(1, 1): "done", (1, 2): "done"}   # the Pick & place tab's row (2026-12-06)
+    # the hooks: pause before each step, the stages, the glue pictures (failing) after Remove syringe
+    names = [e[1] for e in events]
+    assert names.index("the glue") < names.index("glue") < names.index("the glue on slot 1 pos 2 (tray 3)")
+    i = names.index("Remove syringe")
+    assert names[i + 1:i + 3] == ["the pictures of the glue", 2]                 # pause, then the pictures
+    assert names[i + 3:i + 5] == ["pick and place", "picking up the PUT"]
+    assert names.count("pick and place") == 2 and names.count("placing") == 2
+    assert any("glue pictures not taken (no webcam); going on" in x for x in said)
+    first_put = min(k for k, e in enumerate(g.motion.history) if e[0] == "move_abs" and set(e[1]) == {"X", "Y"}
+                    and e[1]["X"] == pytest.approx(plans[0]["put"][0]))
+    assert events[i + 2][2] <= first_put                                        # before the first PUT
     assert len([c for c in g.dispenser.t.commands if c.startswith("DI")]) == 2 * 2 * 26
     hist = g.motion.history
     glue_z = {round(p["glue"]["glue_z"], 6) for p in plans}
@@ -201,35 +222,6 @@ def test_two_positions_in_one_run(cfg, fast, quick_glue):
                                                      "Protomodule LD Full", 1, 2, 0.3)])
     with pytest.raises(assembly.AssemblyError, match="twice"):
         assembly.check_many([plans[0], plans[0]])
-
-
-def test_run_hooks_pause_stage_and_glue_pictures(cfg, fast, quick_glue):
-    """Operator 2026-12-06: Pause waits before every step (and between glue positions); the GUI is
-    told when the glue and each pick and place start (its tabs follow); the glue pictures come after
-    Remove syringe and before the first PUT; a failing picture step never stops the run."""
-    g, w = _sim(cfg)
-    plans = [assembly.plan(TRAY3, HB, "Module LD Full", 1, 1, 0.3),
-             assembly.plan(TRAY3, HB2, "Module LD Full", 1, 2, 0.3)]
-    physics_many(g, w, plans)
-    events, said = [], []
-
-    def pictures(pl):
-        events.append(("pictures", len(pl), len(g.motion.history)))
-        raise RuntimeError("no webcam")
-    r = assembly.run_many(g, plans, ask=lambda t, x: events.append(("ask", t)) or True, checklist=False,
-                          say=said.append, pause=lambda nxt: events.append(("pause", nxt)),
-                          stage=lambda what, p=None: events.append(("stage", what)), after_glue=pictures)
-    assert not any(x["skipped"] for x in r["positions"])
-    names = [e[1] for e in events]
-    assert names.index("the glue") < names.index("glue") < names.index("the glue on slot 1 pos 2 (tray 3)")
-    i = names.index("Remove syringe")
-    assert names[i + 1:i + 3] == ["the pictures of the glue", 2]                 # pause, then the pictures
-    assert names[i + 3:i + 5] == ["pick and place", "picking up the PUT"]
-    assert names.count("pick and place") == 2 and names.count("placing") == 2
-    assert any("glue pictures not taken (no webcam); going on" in x for x in said)
-    first_put = min(k for k, e in enumerate(g.motion.history) if e[0] == "move_abs" and set(e[1]) == {"X", "Y"}
-                    and e[1]["X"] == pytest.approx(plans[0]["put"][0]))
-    assert events[i + 2][2] <= first_put                                        # before the first PUT
 
 
 def test_hexaboard_not_sealed_warned_before_the_glue(cfg, fast, quick_glue, monkeypatch):
@@ -398,25 +390,29 @@ def test_gui_assembly_tab(cfg, fast, quick_glue, monkeypatch, tk_root):
                 "Place on tray 3 pos 1", "Assembly done"} <= set(asked), asked
         ring, _ = pp.region_lines(cfg, 1, 1)
         assert g.io.valve_state[ring] and not g.io.valve_state["Tool Primary Valve"]
-        # measure first (operator 2026-11-24): vacuum, the tray, the part, then the glue
+        # measure first (operator 2026-11-24): vacuum, the tray, the part, then the glue; the run is
+        # stopped where the glue would start (the full glue and pick and place ran just above)
         events = []
         app._measure_tray_work = lambda s, save: events.append("tray %s" % s.tray) or setattr(s, "result", dict(TRAY3))
         app._measure_comp_work = lambda s, save, axis: events.append("part %s %d" % (s.tray, s.slot)) or \
             setattr(s, "result", dict(HB))
-        real_many = dispense.run_many
-        monkeypatch.setattr(dispense, "run_many", lambda *a, **k: events.append("glue") or real_many(*a, **k))
+
+        def glue_starts(*a, **k):
+            events.append("glue")
+            raise assembly.AssemblyError("test: stopped where the glue starts")
+        monkeypatch.setattr(dispense, "run_many", glue_starts)
         app.asm_measure.set(True)
+        n_log = len(log()) - 1                             # (the text's own last newline)
         app.asm_run(); wait_idle()
         assert events == ["tray 3", "part 1 0", "glue"], (events, log())
-        # the glue row (operator 2026-12-03): slot 1 pos 1 dispensed green, the ticked ones to do blue
+        assert "assembly slot 1 pos 1 FAILED: AssemblyError: test: stopped where the glue starts" in log()[n_log:]
+        # the glue row (operator 2026-12-03): slot 1 pos 1 dispensed green (the run above), not ticked grey
         app._show_glue_positions()
         assert app.disp_glue_lbls[(1, 1)].cget("bg") == app.GLUE_COLOURS["done"][0]
         assert app.disp_glue_lbls[(2, 2)].cget("bg") == app.GLUE_COLOURS["off"][0]
-        assert not hasattr(app, "asm_glue_lbls") and not hasattr(app, "asm_clock")   # the Dispense tab only
         g.glue_positions[(1, 1)] = "busy"
         assert {app._glue_states()[(1, 1)] for _ in range(1)} <= {"busy", "busy_off"}
         g.glue_positions[(1, 1)] = "done"
-        assert "assembly slot 1 pos 1: done" in log()
         # Pick & place all (operator 2026-12-04): measure the tray and the part, then PUT, part,
         # place on every ticked position; no glue, no syringe
         del events[:]
@@ -474,9 +470,11 @@ def test_gui_assembly_tab(cfg, fast, quick_glue, monkeypatch, tk_root):
 
 
 def test_gui_defaults_follow_the_assembly(cfg, tk_root):
-    """What Assembly / Dispense / Pick & place select becomes the default of the other tabs and
-    of the measurement tabs; the Fiducials dropdown follows the measurement tab. Nothing is
-    locked: a field changed by hand stays as set."""
+    """The Run panel's type and positions (one set of fields for Assembly, Dispense and Pick &
+    place since 2026-11-25: test_runpanel), pushed from any of those tabs, become the defaults of
+    Pick & place and of the measurement tabs; the Fiducials dropdown follows the measurement tab;
+    a thickness typed for one ticked position fills the blank ones. Nothing is locked: a field
+    changed by hand stays as set."""
     import tkinter as tk
     from pygantry.apps.jogcam import JogCamApp
     g = Gantry.simulated(cfg, dry_run=True)
@@ -487,12 +485,10 @@ def test_gui_defaults_follow_the_assembly(cfg, tk_root):
         tabs = {app.tabs.tab(i, "text"): i for i in range(len(app.tabs.tabs()))}
         app.asm_type.set("Protomodule LD Full")
         app.tg_asm["use"][(1, 1)].set(False); app.tg_asm["use"][(2, 2)].set(True); app.tg_asm["tray"][2].set("4")
-        app._targets_changed("asm")                       # the Dispense tab follows the positions
-        assert app.tg_disp["use"][(2, 2)].get() and not app.tg_disp["use"][(1, 1)].get()
-        assert app.tg_disp["tray"][2].get() == "4"
+        app._targets_changed("asm")
         app.push_defaults("asm")
         assert (app.tray.get(), app.pp_tray.get()) == ("4", "4")
-        assert (app.disp_type.get(), app.pp_position.get(), app.pp_slot.get()) == ("Protomodule LD Full", "2", "2")
+        assert (app.pp_position.get(), app.pp_slot.get()) == ("2", "2")
         # Component tab: silicon sensor, position 2, component tray of table slot 2 (even)
         assert (app.comp_kind.get(), app.comp_slot.get(), app.comp_tray.get()) == ("LD Full sensor", "2", "2")
         assert app._comp_choice() == ("LD Full sensor", "2", 1)
@@ -500,26 +496,23 @@ def test_gui_defaults_follow_the_assembly(cfg, tk_root):
         assert app.feature.get() == "LD Sensor Fiducial"
         app.tabs.select(tabs["Assembly tray"]); app._feature_for_tab()
         assert app.feature.get() == "Assembly Tray Circle"
-        # a module from the Dispense tab: hexaboard; Pick & place: slot 1 -> an odd component tray
+        # a module pushed from the Dispense tab: hexaboard; Pick & place: slot 1 -> an odd component tray
         app.disp_type.set("Module LD Full")
         app.tg_disp["use"][(2, 2)].set(False); app.tg_disp["use"][(1, 1)].set(True); app.tg_disp["tray"][1].set("3")
         app._targets_changed("disp")
         app.push_defaults("disp")
-        assert (app.asm_type.get(), app.tg_asm["tray"][1].get(), app.tray.get(), app.comp_kind.get(),
-                app.comp_slot.get()) == ("Module LD Full", "3", "3", "LD Full hexaboard", "1")
+        assert (app.tray.get(), app.comp_kind.get(), app.comp_slot.get()) == ("3", "LD Full hexaboard", "1")
         app.pp_slot.set("1")
         app.push_defaults("pp")
         assert app.comp_tray.get() == "1"
         app.tabs.select(tabs["Component"]); app._feature_for_tab()
         assert app.feature.get() == "Hexaboard FD"
-        # one Run panel (operator 2026-11-25): Dispense, Assembly and Pick & place share its type
-        # and positions; ticking a position does not change the type
-        assert app.disp_type is app.asm_type and app.tg_disp is app.tg_asm
+        # ticking a position does not change the type (the shared fields: test_runpanel)
         app.asm_type.set("Protomodule LD Full"); app.tg_asm["use"][(2, 1)].set(True); app._targets_changed("asm")
-        assert app.disp_type.get() == "Protomodule LD Full" and app.tg_disp["use"][(2, 1)].get()
+        assert app.run_type.get() == "Protomodule LD Full"
         # a thickness typed for one ticked position fills the blank ones
         app.tg_asm["thick"][(1, 1)].insert(0, "1.6"); app._targets_changed("asm", (1, 1))
-        assert app.tg_asm["thick"][(2, 1)].get() == "1.6" and app.tg_disp["thick"][(2, 1)].get() == "1.6"
+        assert app.tg_asm["thick"][(2, 1)].get() == "1.6"
         assert [(t["slot"], t["pos"]) for t in app._targets("asm")] == [(1, 1), (2, 1)]
         # not locked: changed by hand, it stays
         app.comp_tray.set("2"); app.feature.set("LD Sensor Fiducial")

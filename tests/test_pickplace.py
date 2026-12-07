@@ -88,12 +88,16 @@ def test_full_sequence(cfg, fast):
     zc = pp.pick_up_put(g, 1)
     assert zc == pytest.approx(PUT_Z + 0.3, abs=TOL_LOWER)
     assert g.io.valve_state["Tool Primary Valve"] and g.positions()["z"] == 0.0
-    # 2. hexaboard: expected at 64.2 - 55 = 9.2
+    # 2. hexaboard: expected at 64.2 - 55 = 9.2; up again, the part on the head, the operator checks
+    #    the o-ring (operator 2026-12-05: as for a silicon; no separate Remove Paper)
     w.contact_z = PART_Z + 0.2
     asked = []
-    zc = pp.pick_up_component(g, HB, 1, ask=lambda t, x: asked.append(t) or True)
-    assert zc == pytest.approx(PART_Z + 0.2, abs=TOL_LOWER) and asked == ["Check o-ring"]
+    zc = pp.pick_up_component(g, HB, 1, ask=lambda t, x: asked.append((t, x)) or True)
+    assert zc == pytest.approx(PART_Z + 0.2, abs=TOL_LOWER) and [t for t, _ in asked] == ["Check o-ring"]
+    assert "o-ring is placed correctly" in asked[0][1]
+    assert "the hexaboard is held" in asked[0][1] and "paper" not in asked[0][1]
     assert g.io.valve_state["Tool Secondary Valve"] and not g.io.valve_state[comp_valve]
+    assert g.positions()["z"] == 0.0
     assert g.positions()["u"] == pytest.approx(-0.347)            # turned to the part's angle
     # 3. place on tray 3 pos 2 in table slot 1 (o-ring line 2)
     t = pp.place_target(TRAY3, 2, 0.0)
@@ -106,16 +110,20 @@ def test_full_sequence(cfg, fast):
     assert g.positions()["z"] == 0.0 and g.positions()["u"] == 0.0
 
 
-def test_no_contact_stops_and_keeps_holding(cfg, fast):
+def test_no_contact_stops_and_keeps_holding(cfg, fast, monkeypatch):
+    """No contact on the part pick-up: it stops after max_lower_mm of lowering (5 mm here, to keep
+    the test short; 50 mm past the Z limit: test_lowering_capped_at_the_z_limit), the PUT still held."""
     g, w = _sim(cfg)
     w.contact_z = PUT_Z + 0.3
-    pp.pick_up_put(g, 1)
+    pp.pick_up_put(g, 1)                                          # (with the default lowering limit)
+    monkeypatch.setitem(pp.SETTINGS, "max_lower_mm", 5.0)
     w.contact_z = None                                            # nothing there
     with pytest.raises(pp.PickPlaceError, match="no contact"):
         pp.pick_up_component(g, HB, 1)
     assert g.io.valve_state["Tool Primary Valve"]                 # the PUT is still held
     z_end = min(PART_Z - pp.SETTINGS["approach_clearance_mm"] + pp.SETTINGS["max_lower_mm"], cfg.axes["z"].high)
-    assert g.positions()["z"] == pytest.approx(z_end, abs=0.01)  # lowered at most 50 mm, never past the limit
+    assert z_end < cfg.axes["z"].high
+    assert g.positions()["z"] == pytest.approx(z_end, abs=0.01)  # lowered max_lower_mm, no further
 
 
 def test_touch_during_approach_stops(cfg, fast):
@@ -131,7 +139,11 @@ def test_head_vacuum_keeps_checking_until_sealed(cfg, fast, monkeypatch):
     """Operator 2026-12-04 ("change the sensor check time to inf"): Tool Secondary on silicon
     101276 and Tool Primary on a module's PUT 1 read ON just after the 15 s limit had stopped the
     run. The head's vacuum is checked until it seals, the operator told every vacuum_timeout_s,
-    then the pick-up carries on; ABORT stops the wait with the head down and nothing released."""
+    then the pick-up carries on; ABORT stops the wait with the head down and nothing released.
+    2026-12-06: the head never sealed on PUT 1 while two hexaboards leaked on their tray lines (one
+    vacuum supply for every line). The not-sealed message names the lines that are ON but not
+    sealed, first (the status line shows its first 240 characters); a sealed line, and the line
+    being waited on, are not named (the PUT 1 pass that never seals)."""
     import threading
     monkeypatch.setitem(pp.SETTINGS, "vacuum_timeout_s", 0.2)
     for which in ("primary", "secondary"):
@@ -144,6 +156,12 @@ def test_head_vacuum_keeps_checking_until_sealed(cfg, fast, monkeypatch):
                 pp.pick_up_put(g, 1)
                 w.contact_z = PART_Z + 0.2
             w.stuck.add(sensor)
+            leak = which == "primary" and not late
+            if leak:                                   # two more lines ON that leak (line 1 is sealed)
+                for n in (3, 4):
+                    g.valve(pp.region_lines(cfg, 2, n)[0], True)
+                    w.stuck.add(pp.region_lines(cfg, 2, n)[1])
+                assert pp.leaking_lines(g) == ["component tray 2 pos 1 (line 3)", "component tray 2 pos 2 (line 4)"]
             said = []
             then = (lambda: w.stuck.discard(sensor)) if late else g.abort
             real = g.valve
@@ -163,31 +181,12 @@ def test_head_vacuum_keeps_checking_until_sealed(cfg, fast, monkeypatch):
                     run()
                 assert g.io.valve_state[valve] and g.io.valve_state["Tool Primary Valve"]
                 assert g.positions()["z"] == pytest.approx(w.contact_z, abs=TOL_LOWER)   # still down
-
-
-def test_not_sealed_message_names_leaking_lines(cfg, fast, monkeypatch):
-    """2026-12-06: the head never sealed on PUT 1 while two hexaboards leaked on their tray lines
-    (one vacuum supply for every line). The not-sealed message names the lines that are ON but
-    not sealed, first (the status line shows its first 240 characters); a sealed line, and the
-    line being waited on, are not named."""
-    import threading
-    monkeypatch.setitem(pp.SETTINGS, "vacuum_timeout_s", 0.2)
-    g, w = _sim(cfg)
-    for n in (1, 3, 4):
-        g.valve(pp.region_lines(cfg, 2, n)[0], True)
-    w.stuck.update({pp.region_lines(cfg, 2, 3)[1], pp.region_lines(cfg, 2, 4)[1], pp.TOOL["primary"][1]})
-    assert pp.leaking_lines(g) == ["component tray 2 pos 1 (line 3)", "component tray 2 pos 2 (line 4)"]
-    w.contact_z = PUT_Z + 0.3
-    said = []
-    real = g.valve
-    monkeypatch.setattr(g, "valve", lambda n, on: (threading.Timer(0.7, g.abort).start()
-                                                   if n == pp.TOOL["primary"][0] and on else None) or real(n, on))
-    with pytest.raises(pp.PickPlaceError, match="ABORT while waiting for its seal"):
-        pp.pick_up_put(g, 1, say=said.append)
-    msg = [x for x in said if "not sealed after" in x]
-    assert msg and "ON but not sealed: component tray 2 pos 1 (line 3), component tray 2 pos 2 (line 4)" in msg[0]
-    assert "(line 1)" not in msg[0] and "Tool Primary (" not in msg[0]
-    assert msg[0].index("weakens the vacuum") < 240 and "still checking" in msg[0], msg[0]
+                if leak:                               # the leaking lines named first, not line 1 nor the head
+                    msg = [x for x in said if "not sealed after" in x]
+                    assert msg and ("ON but not sealed: component tray 2 pos 1 (line 3), component tray 2 pos 2 "
+                                    "(line 4)") in msg[0]
+                    assert "(line 1)" not in msg[0] and "Tool Primary (" not in msg[0]
+                    assert msg[0].index("weakens the vacuum") < 240 and "still checking" in msg[0], msg[0]
 
 
 def test_vacuum_lines_cover_every_line(cfg):
@@ -272,7 +271,8 @@ def test_dry_run_plans_everything(cfg):
 
 def test_gui_pick_and_place_tab(cfg, fast, monkeypatch, tk_root):
     """The Pick & place tab on the simulator: refuses until the part and tray are measured,
-    then Run 1-2-3 (confirmations answered yes)."""
+    then Run 1-2-3 (confirmations answered yes); a silicon whose center check is not done: Pick up
+    part refuses, Run 1-2-3 checks it before the PUT pick-up."""
     import time as _t
     import tkinter as tk
     from pygantry import components, tray
@@ -329,10 +329,15 @@ def test_gui_pick_and_place_tab(cfg, fast, monkeypatch, tk_root):
         assert g.io.valve_state[ring] and not g.io.valve_state["Tool Primary Valve"]
         # a silicon whose center check is not done: Pick up part refuses (the PUT would be on the head);
         # Run 1-2-3 checks it before the PUT pick-up (2026-12-04: the check ran with PUT 2 on the head and
-        # drove it into silicon 101276)
+        # drove it into silicon 101276). The run is stopped at that PUT pick-up (the full Run 1-2-3: above)
         seen = []
         monkeypatch.setattr(components, "check_center",
-                            lambda g_, r, ask=None, say=None: seen.append(pp.put_on_head(g_)) or True)
+                            lambda g_, r, ask=None, say=None: seen.append(("check", pp.put_on_head(g_))) or True)
+
+        def put_stopped(g_, row, **k):
+            seen.append(("PUT", row))
+            raise pp.PickPlaceError("test: stopped at the PUT pick-up")
+        monkeypatch.setattr(pp, "pick_up_put", put_stopped)
         si = components.ComponentSession("1", "LD Full sensor", 0, cal=None)
         si.result = dict(HB, kind="LD Full sensor")
         app.comp_sessions[("LD Full sensor", "1", 0)] = si
@@ -341,7 +346,9 @@ def test_gui_pick_and_place_tab(cfg, fast, monkeypatch, tk_root):
         app.pp_step("comp"); wait_idle()
         assert "cannot be done with a PUT on the head" in log() and seen == []
         app.pp_step("all"); wait_idle()
-        assert seen == [False] and "pick&place all: done" in log().split("cannot be done")[-1], seen
+        assert seen == [("check", False), ("PUT", 1)], seen          # the check first, no PUT on the head
+        assert "pick&place all FAILED: PickPlaceError: test: stopped at the PUT pick-up" in \
+            log().split("cannot be done")[-1]
     finally:
         app.release_ui()
         root.destroy()
@@ -464,11 +471,11 @@ def test_typed_start_z(cfg, fast):
     assert zc == pytest.approx(62.0, abs=TOL_LOWER)
     starts = [e[1]["Z"] for e in g.motion.history if e[0] == "move_abs" and set(e[1]) == {"Z"} and e[2] == 15.0]
     assert starts[0] == pytest.approx(60.0)                       # the approach went to the typed Z
-    g2, w2 = _sim(cfg)
-    w2.contact_z = PUT_Z + 0.3
-    assert pp.pick_up_put(g2, 1) == pytest.approx(PUT_Z + 0.3, abs=TOL_LOWER)   # the default start: 10 mm above
+    # (the default start, 10 mm above the expected contact: test_full_sequence)
+    n0 = len(g.motion.history)
     with pytest.raises(pp.PickPlaceError, match="outside the Z range"):
-        pp.pick_up_put(g2, 1, start_z=120.0)
+        pp.pick_up_put(g, 1, start_z=120.0)
+    assert not [e for e in g.motion.history[n0:] if e[0] == "move_abs"]          # refused before any motion
 
 
 def test_lowering_capped_at_the_z_limit(cfg, fast):
@@ -511,20 +518,19 @@ def test_hold_component_turns_the_vacuum_on_and_checks_the_seal(cfg, monkeypatch
 
 def test_silicon_pick_up_stops_for_the_o_ring_check(cfg, fast):
     """Operator 2026-12-04: after picking up a silicon, the part hanging on the head, the operator
-    confirms the o-ring is placed correctly; a hexaboard stops the same way (operator 2026-12-05:
-    no separate Remove Paper; a badly placed o-ring keeps the place from sealing)."""
-    for part, name in ((SI, "silicon"), (HB, "hexaboard")):
-        g, w = _sim(cfg)
-        g.valve(pp.region_lines(cfg, 2, 1)[0], True)
-        w.contact_z = PUT_Z + 0.3
-        pp.pick_up_put(g, 1)
-        w.contact_z = PART_Z + 0.2
-        asked = []
-        pp.pick_up_component(g, part, 1, ask=lambda t, x: asked.append((t, x)) or True)
-        assert [t for t, _ in asked] == ["Check o-ring"] and g.positions()["z"] == 0.0
-        assert g.io.valve_state["Tool Secondary Valve"]                 # held meanwhile
-        assert "o-ring is placed correctly" in asked[0][1]
-        assert "the %s is held" % name in asked[0][1] and "paper" not in asked[0][1]
+    confirms the o-ring is placed correctly (a badly placed o-ring keeps the place from sealing).
+    A hexaboard stops the same way (operator 2026-12-05: no separate Remove Paper): test_full_sequence."""
+    g, w = _sim(cfg)
+    g.valve(pp.region_lines(cfg, 2, 1)[0], True)
+    w.contact_z = PUT_Z + 0.3
+    pp.pick_up_put(g, 1)
+    w.contact_z = PART_Z + 0.2
+    asked = []
+    pp.pick_up_component(g, SI, 1, ask=lambda t, x: asked.append((t, x)) or True)
+    assert [t for t, _ in asked] == ["Check o-ring"] and g.positions()["z"] == 0.0
+    assert g.io.valve_state["Tool Secondary Valve"]                     # held meanwhile
+    assert "o-ring is placed correctly" in asked[0][1]
+    assert "the silicon is held" in asked[0][1] and "paper" not in asked[0][1]
 
 
 def test_hexaboard_component_vacuum_is_not_checked(cfg, fast, monkeypatch):
@@ -558,16 +564,12 @@ def test_hexaboard_component_vacuum_is_not_checked(cfg, fast, monkeypatch):
     with pytest.raises(SafetyError, match="did not read off"):
         pp.pick_up_component(g2, SI, 1)
     # a silicon (or no kind) on that worst line: checked until it seals, here never: ABORT stops it
+    # (the silicon pick-up itself, sealed first with nothing moved: test_hold_component_turns_the_vacuum_on_...)
     import threading
-    for args in (dict(kind="LD Full sensor"), {}, None):
+    for args in (dict(kind="LD Full sensor"), {}):
         g3, w3 = _sim(cfg)
         g3.io.sensor_fn = lambda n, v, g3=g3, read=w3.read: (not g3.io.valve_state[valve]) if n == sensor else read(n, v)
         threading.Timer(0.5, g3.abort).start()
         with pytest.raises(pp.PickPlaceError, match="line 1: ABORT while waiting for its seal"):
-            if args is None:                                      # the pick-up: sealed first, nothing moved
-                n0 = len([c for c in g3.motion.history if c[0].startswith("move")])
-                pp.pick_up_component(g3, SI, 1)
-            else:
-                pp.hold_component(g3, 1, **args)
+            pp.hold_component(g3, 1, **args)
         assert g3.io.valve_state[valve]
-    assert len([c for c in g3.motion.history if c[0].startswith("move")]) == n0

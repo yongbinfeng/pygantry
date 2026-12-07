@@ -190,15 +190,18 @@ def test_gui_smoke(simcam, tmp_path, monkeypatch, tk_root):
         root.destroy()
 
 
-def test_manual_camera_settings_kept_for_detection(simcam):
-    """Operator sets exposure/gain by hand (camera corner Set): Detect/Align keep them (e.g. gain 2
+def test_camera_settings_per_feature_and_manual(simcam):
+    """Each feature's own camera settings: hexaboard 50 ms gain 2, tray 15 ms gain 1, silicon 5 ms.
+    Operator sets exposure/gain by hand (camera corner Set): Detect/Align keep them (e.g. gain 2
     for a hexaboard hole that needs it) until Auto; then each feature's own settings again."""
     g = simcam
     g.camera_manual = False
-    g.apply_camera_for("Hexaboard FD")
+    assert g.apply_camera_for("Hexaboard FD")["exposure_us"] == 50000       # like LabVIEW 'HB circ'
     assert g.camera_settings()["exposure_us"] == pytest.approx(50000, rel=0.01)
     assert g.camera_settings()["gain"] == pytest.approx(2.0)   # hexaboard default (operator 2026-11-14)
-    g.set_camera(exposure_us=30000, gain=3.0)
+    assert g.apply_camera_for("LD Sensor Fiducial")["exposure_us"] == 5000   # silicon: 5 ms (operator, 12-03)
+    assert g.set_camera(exposure_us=30000, gain=3.0) == {"exposure_us": 30000.0, "gain": 3.0}
+    assert g.cam_settings["gain"] == 3.0
     g.camera_manual = True
     g.apply_camera_for("Hexaboard FD")                         # what Detect/Align call first
     assert g.camera_settings()["gain"] == pytest.approx(3.0)
@@ -207,6 +210,6 @@ def test_manual_camera_settings_kept_for_detection(simcam):
     g.camera_manual = False                                    # Auto
     g.apply_camera_for("Hexaboard FD")
     assert g.camera_settings() == {"exposure_us": 50000.0, "gain": 2.0}
-    g.apply_camera_for("Assembly Tray Circle")
+    assert g.apply_camera_for("Assembly Tray Circle")["exposure_us"] == 15000           # tray: 15 ms
     assert g.camera_settings() == {"exposure_us": 15000.0, "gain": 1.0}
     g.camera_manual = False
