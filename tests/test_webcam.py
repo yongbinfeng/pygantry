@@ -526,9 +526,11 @@ def test_lowered_head_maps_and_zooms():
     t = (439.789, 699.022)
     hf = cal.head_for(t, z=80.5, head_z=60.0)
     assert np.allclose(cal.project(hf, [t], 80.5, head_z=60.0)[0], (960, 540), atol=1e-3)
-    # operator 2026-12-04: trays and silicon at Z 0 (the 12-03/04 height experiment), hexaboards at Z 40
-    # (the hexaboard check), the lowered pictures at focus 65
-    assert all(webcam.refine_head_z(k) == 0.0 for k in ("tray", "LD Full sensor", "other"))
+    # operator 2026-12-04: trays at Z 0 (the 12-03/04 height experiment), hexaboards at Z 40 (the
+    # hexaboard check), the lowered pictures at focus 65; 2026-12-06: the silicon's corners at Z 60
+    # (at Z 0, 4 of 18 centred corner pairs had one corner read outward on component tray 1)
+    assert all(webcam.refine_head_z(k) == 0.0 for k in ("tray", "other"))
+    assert webcam.refine_head_z("LD Full sensor") == 60.0
     assert webcam.refine_head_z("LD Full hexaboard") == 40.0 and webcam.TRACK["refine_focus"] == 65
     old = dict(webcam.TRACK["refine_head_z"])
     webcam.TRACK["refine_head_z"] = {"tray": 60.0, "LD Full hexaboard": 40.0}

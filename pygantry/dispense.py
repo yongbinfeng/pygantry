@@ -199,7 +199,8 @@ def summary(pattern="Module LD Full"):
 # depends on the parts, so the operator enters it: the base plate (about 1.6 mm).
 # Module: the silicon is on the base plate by then and the glue goes on the silicon, so its
 # thickness is added too (operator 2026-11-24): a separate "silicon um" entry, 120 / 200 / 300,
-# default 300 (SILICON_DEFAULT_UM). The protomodule glue goes on the bare base plate: no silicon.
+# default 300 (SILICON_DEFAULT_UM), plus the 80 um tape under it (TAPE_UM, operator 2026-12-06).
+# The protomodule glue goes on the bare base plate: no silicon, no tape.
 #
 # Secure syringe: the tip is set on the tray's syringe pedestal at Z = TF Z + syringe row + tip
 # offset Z, WITHOUT the thickness (operator 2026-11-16: LabVIEW lowers to about 65.5 on tray 3,
@@ -273,6 +274,8 @@ SILICON_UM = (120, 200, 300)        # the silicon sensors' thicknesses (operator
                                     #   as the DB and the sensor IDs: 3 = 120 HD)
 SILICON_DEFAULT_UM = 300
 SILICON_ON_BASE = ("Module LD Full",)  # the glue goes on the silicon (not on the bare base plate)
+TAPE_UM = 80.0                      # the tape under a module's silicon, added to it (operator 2026-12-06:
+                                    #   silicon 120 / 200 / 300 + 80 um tape; a protomodule: neither)
 
 
 def silicon_um(pattern, value=None):
@@ -291,10 +294,17 @@ def silicon_um(pattern, value=None):
     return v
 
 
-def stack_mm(thickness_mm, pattern, silicon=None):
-    """What lies on the pedestal under the glue: the thickness, plus the silicon for a module."""
+def tape_um(pattern, silicon=None):
+    """The tape under the silicon (um) in the glue height: TAPE_UM for a module with silicon, else 0."""
     si = silicon_um(pattern, silicon)
-    return _thickness(thickness_mm) + (si or 0.0) / 1000.0
+    return TAPE_UM if si else 0.0
+
+
+def stack_mm(thickness_mm, pattern, silicon=None):
+    """What lies on the pedestal under the glue: the thickness, plus the silicon and its tape for a
+    module."""
+    si = silicon_um(pattern, silicon)
+    return _thickness(thickness_mm) + ((si or 0.0) + tape_um(pattern, silicon)) / 1000.0
 
 
 def plan(tray_result, position, thickness_mm, pattern="Module LD Full", clearance_mm=0.0,
@@ -349,7 +359,8 @@ def plan(tray_result, position, thickness_mm, pattern="Module LD Full", clearanc
         syringe = None                                 # no syringe spot measured: refused at Secure syringe
     return {"pattern": pattern, "tray": str(tray_result["tray"]), "position": int(position),
             "slot": int(slot) if slot else None, "syringe": syringe,
-            "thickness_mm": float(thickness_mm), "silicon_um": si, "stack_mm": stack,
+            "thickness_mm": float(thickness_mm), "silicon_um": si, "tape_um": tape_um(pattern, silicon),
+            "stack_mm": stack,
             "clearance_mm": float(clearance_mm),
             "corrections": list(corr) if corr else None,
             "corrections_file": CORRECTIONS[pattern] if corrections else None,
@@ -378,7 +389,8 @@ def describe(p):
     rows = ["%s, tray %s position %d (tray measured %s)" % (p["pattern"], p["tray"], p["position"], p["tray_time"]),
             "part center X %.4f  Y %.4f  U %.4f deg; thickness %.3f mm%s" % (
                 c[0], c[1], math.degrees(c[3]), p["thickness_mm"],
-                " + silicon %g um = %.3f mm" % (p["silicon_um"], p["stack_mm"])
+                " + silicon %g um%s = %.3f mm" % (
+                    p["silicon_um"], " + tape %g um" % p["tape_um"] if p.get("tape_um") else "", p["stack_mm"])
                 if p.get("silicon_um") is not None else ""),
             corrections_text(p),
             "tip Z at the part %.3f; glue Z %.3f (tip %.2f mm up%s); wait Z %.3f"

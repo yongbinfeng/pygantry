@@ -885,7 +885,12 @@ TRACK = {
     # microscope: both repeat to 0.03 mm; raw offsets (-0.07, +0.29) at Z 0, (-0.04, +0.24) at Z 40;
     # Z 0 missed c1p2's FD4 dot both times, Z 40 found it; Z 40 has its own learned correction, 8
     # samples from that check).
-    "refine_head_z": {"tray": 0.0, "LD Full sensor": 0.0, "LD Full hexaboard": 40.0},
+    # Silicon back to Z 60, operator 2026-12-06: at Z 0 since 12-04, 4 of 18 centred corner pairs had
+    # one corner read 0.45-0.90 mm outward, all on component tray 1 (17:55, comp 1 pos 1: the head's
+    # reflection over corner 2's edge washed out its thin dark line, and the shiny band ~0.45 mm outside
+    # it was taken); the 12-03 night's Z 60 / Z 70 pairs, 14 of 14 within 0.12 mm. Focus 65 suits the
+    # silicon at Z 60 as the hexaboard at Z 40. Its centred offset at Z 60 learns from every part.
+    "refine_head_z": {"tray": 0.0, "LD Full sensor": 60.0, "LD Full hexaboard": 40.0},
     # the webcam's focus for those lowered pictures (2026-12-03 run: the fixed focus is Z 0's, the
     # Z 60 pictures came out blurred): None = keep it; a number (C922 0 far .. 250 near); "sweep" =
     # the sharpest of refine_focus_sweep (lo, hi, step) at the first lowered picture, then kept. The

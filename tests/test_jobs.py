@@ -560,6 +560,75 @@ def test_measure_all_takes_fresh_webcam_pictures_of_each_part(cfg, monkeypatch, 
         root.destroy()
 
 
+def test_handover_after_the_webcam_sets_the_parts_exposure(cfg, monkeypatch, tk_root):
+    """2026-12-06 17:55: the webcam could not find a silicon's corners and the run handed it over with
+    the camera still at the assembly tray's 15 ms; the operator set the silicon's 5 ms by hand. The
+    part's own exposure is set before the handover."""
+    from pygantry import webcam
+    from test_components import _sim as comp_sim
+    g, _ = comp_sim(cfg)                                       # a simulator with a microscope camera
+    app, root, asked = _app(cfg, monkeypatch, tk_root, g)
+    try:
+        s = app._comp_session()
+        want = g.camera_for(s.feature)["exposure_us"]
+        g.set_camera(exposure_us=want + 10000.0, gain=1.0)     # left by the feature before
+        monkeypatch.setitem(webcam.TRACK, "before_measure", True)
+        monkeypatch.setattr(app, "_webcam_guess", lambda s: setattr(s, "webcam_unconfirmed", "no corners"))
+
+        class Stop(Exception):
+            pass
+        at_handover = []
+
+        def op_wait(why=None, **k):
+            if why:
+                at_handover.append(g.camera_settings()["exposure_us"])
+                raise Stop()
+        monkeypatch.setattr(app, "_op_wait", op_wait)
+        with pytest.raises(Stop):
+            app._measure_comp_steps(s, False, "y")
+        assert at_handover and abs(at_handover[0] - want) < 1.0
+    finally:
+        app.release_ui()
+        root.destroy()
+
+
+def test_hexaboard_id_not_read_asks_to_check_the_rotation(cfg, monkeypatch, tk_root):
+    """Operator 2026-12-06: a hexaboard label's code not found or not read can mean the board is
+    turned (e.g. 180 deg); the operator checks the rotation and confirms (OK goes on, Cancel stops).
+    Read: no question."""
+    from pygantry import components, hbcode
+    g, w = _sim(cfg)
+    app, root, asked = _app(cfg, monkeypatch, tk_root, g)
+    try:
+        s = app._comp_session_for("LD Full hexaboard", "1", 0)
+        app.wc_cal = object()                                  # calibrated (hbcode.read is faked)
+        monkeypatch.setattr(app, "_comp_finish", lambda s, save, axis: setattr(s, "result", {"measured": dict(s.measured)})
+                            or "computed")
+        monkeypatch.setattr(app, "_webcam_reference", lambda s: "reference kept")
+        monkeypatch.setattr(app, "_webcam", lambda: None)
+        monkeypatch.setattr(components, "set_hexaboard_id", lambda *a, **k: None)
+        reads = {"id": None, "reads": [], "image": None}
+        monkeypatch.setattr(hbcode, "read", lambda *a, **k: dict(reads))
+        questions, answer = [], [True]
+        monkeypatch.setattr(app, "_ask_ok", lambda title, text: questions.append((title, text)) or answer[0])
+        def measure():                                         # the 4 FDs recorded: no motion
+            s.measured, s.result = {n: [100.0, 800.0, 63.5] for n in s.NAMES}, None
+            return app._measure_comp_steps(s, True, "y")
+        out = measure()
+        assert "hexaboard ID not read" in out and len(questions) == 1
+        assert "rotation" in questions[0][0] and "no code found where the label should be" in questions[0][1]
+        answer[0] = False                                      # Cancel: stops there
+        with pytest.raises(components.ComponentError, match="rotation"):
+            measure()
+        reads.update(id="320XLF4CQH00281", reads=["320XLF4CQH00281"] * 2)
+        del questions[:]
+        out = measure()
+        assert "hexaboard ID 320XLF4CQH00281" in out and not questions
+    finally:
+        app.release_ui()
+        root.destroy()
+
+
 def test_status_line_shows_the_step_and_who_it_waits_for(cfg, monkeypatch, tk_root):
     """Operator 2026-12-04: "a status bar saying the current step ... so that we can know where it
     is and why it gets stuck", and log them. The running job, its latest message and how long on

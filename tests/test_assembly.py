@@ -181,6 +181,7 @@ def test_two_positions_in_one_run(cfg, fast, quick_glue):
     assert asked == ["Assembly: before the glue", "Secure syringe", "Remove syringe", "Check o-ring", "Check o-ring",
                      "Assembly done"]
     assert [(x["slot"], x["pos"], x["skipped"]) for x in r["positions"]] == [(1, 1, False), (1, 2, False)]
+    assert g.pp_positions == {(1, 1): "done", (1, 2): "done"}   # the Pick & place tab's row (2026-12-06)
     assert len([c for c in g.dispenser.t.commands if c.startswith("DI")]) == 2 * 2 * 26
     hist = g.motion.history
     glue_z = {round(p["glue"]["glue_z"], 6) for p in plans}
@@ -251,6 +252,7 @@ def test_hexaboard_not_sealed_warned_before_the_glue(cfg, fast, quick_glue, monk
     assert "component tray %s pos 1 (slot 1, line 1)" % HB.get("component_tray", "?") in x
     assert "pos 2 (slot 1, line 2)" in x
     assert not any(e[0] in ("move_abs", "move_rel") for e in g.motion.history[n_moves:])   # nothing moved
+    assert g.pp_positions == {(1, 1): "todo", (1, 2): "todo"}
     assert all(g.io.valve_state[pp.region_lines(cfg, 2, n)[0]] for n in (1, 2))      # vacuum left ON
     # one leaking board, OK: the run goes on
     w.stuck.discard(pp.region_lines(cfg, 2, 1)[1])
@@ -304,6 +306,12 @@ def test_failed_position_can_be_skipped(cfg, fast, quick_glue, monkeypatch):
     r = assembly.run_many(g, plans, ask=lambda t, x: asked.append(t) or answers.get(t, True), checklist=False)
     assert "Skip slot 1 pos 1 (tray 3)?" in asked
     assert [x["skipped"] for x in r["positions"]] == [True, False]
+    assert g.pp_positions == {(1, 1): "skipped", (1, 2): "done"}
+    # neither Retry nor Skip: stopped there, the next position still to do
+    calls.clear()
+    with pytest.raises(assembly.AssemblyError, match="stopped by the operator"):
+        assembly.run_many(g, plans, ask=lambda t, x: not t.startswith(("Retry", "Skip")), checklist=False)
+    assert g.pp_positions == {(1, 1): "stopped", (1, 2): "todo"}
     # Retry: the same position again
     calls.clear()
     del asked[:]
@@ -418,6 +426,11 @@ def test_gui_assembly_tab(cfg, fast, quick_glue, monkeypatch, tk_root):
         assert events == ["tray 3", "part 1 0"], (events, log())
         assert "pick and place slot 1 pos 1: done -> slot 1 pos 1 (tray 3): contacts PUT" in log(), log()
         assert "Pick and place: before starting" in asked and not [a for a in asked if "yringe" in a or "GLUE" in a]
+        # the Pick & place tab's row (operator 2026-12-06), as the glue's: placed green, not in the run grey
+        app._show_glue_positions()
+        assert app.pp_pos_lbls[(1, 1)].cget("bg") == app.GLUE_COLOURS["done"][0]
+        assert chr(0x2713) in app.pp_pos_lbls[(1, 1)].cget("text")
+        assert app.pp_pos_lbls[(2, 2)].cget("bg") == app.GLUE_COLOURS["off"][0]
         # Measure all trays / positions (operator 2026-12-03): every ticked position's tray and part,
         # one that fails reported and the next one measured; no glue
         del events[:]

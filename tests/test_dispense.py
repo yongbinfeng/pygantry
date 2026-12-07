@@ -150,14 +150,20 @@ def test_glue_height_chain():
     # 75.7197 (TF + syringe row) + 20.137 (pedestal row -20.137) - 0.3 (thickness) - 10.103 (tip)
     assert abs(p["tip_z"] - (75.71965071189497 + 20.137 - 0.3 - 10.103)) < 1e-9
     # module: the glue goes on the silicon (operator 2026-11-24): its thickness raises the tip too,
-    # default 300 um; a protomodule's glue is on the bare base plate
-    assert dispense.plan(TRAY3, 1, 0.3)["tip_z"] == pytest.approx(p["tip_z"] - 0.300)
+    # default 300 um, and the 80 um tape under it (2026-12-06); a protomodule's glue is on the bare
+    # base plate: neither
+    assert dispense.plan(TRAY3, 1, 0.3)["tip_z"] == pytest.approx(p["tip_z"] - 0.380)
     assert dispense.plan(TRAY3, 1, 0.3, silicon="")["silicon_um"] == 300
-    assert dispense.plan(TRAY3, 1, 0.3, silicon=200)["tip_z"] == pytest.approx(p["tip_z"] - 0.200)
-    assert dispense.plan(TRAY3, 1, 0.3, silicon="120")["stack_mm"] == pytest.approx(0.42)
-    assert "+ silicon 200 um = 0.500 mm" in dispense.describe(dispense.plan(TRAY3, 1, 0.3, silicon=200))
+    assert dispense.plan(TRAY3, 1, 0.3, silicon=200)["tip_z"] == pytest.approx(p["tip_z"] - 0.280)
+    assert dispense.plan(TRAY3, 1, 0.3, silicon="120")["stack_mm"] == pytest.approx(0.50)
+    assert dispense.plan(TRAY3, 1, 0.3, silicon=0)["tape_um"] == 0          # no silicon (a test): no tape
+    assert "+ silicon 200 um + tape 80 um = 0.580 mm" in dispense.describe(dispense.plan(TRAY3, 1, 0.3, silicon=200))
     proto = dispense.plan(TRAY3, 1, 0.3, pattern="Protomodule LD Full", silicon=300)
-    assert proto["silicon_um"] is None and proto["stack_mm"] == pytest.approx(0.3)
+    assert proto["silicon_um"] is None and proto["tape_um"] == 0 and proto["stack_mm"] == pytest.approx(0.3)
+    # Secure syringe's height: the pedestal's, whatever the parts (2026-12-06, operator: the syringe is
+    # always set against the pedestal; the glue height takes the parts off)
+    assert dispense.plan(TRAY3, 1, 0.3, silicon=300)["syringe"] == proto["syringe"] == \
+        dispense.plan(TRAY3, 1, 1.6, silicon=0)["syringe"]
     for bad in ("abc", -50, 5000):
         with pytest.raises(dispense.DispenseError, match="silicon"):
             dispense.plan(TRAY3, 1, 0.3, silicon=bad)

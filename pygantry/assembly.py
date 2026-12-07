@@ -100,7 +100,8 @@ def describe(p, z_up_sign=-1, start_z=None):
 
     rows = ["%s: tray %s position %d, table slot %d; thickness %.3f mm%s"
             % (p["type"], p["tray"], sel["pos"], sel["slot"], p["thickness_mm"],
-               "; silicon %g um under the glue" % g["silicon_um"] if g.get("silicon_um") is not None else ""),
+               "; silicon %g um%s under the glue" % (g["silicon_um"], " + %g um tape" % g["tape_um"] if g.get("tape_um")
+                                                      else "") if g.get("silicon_um") is not None else ""),
             "1 glue: %d lines, glue Z %.3f, pressure %g (tray measured %s)%s"
             % (len(g["lines"]), g["glue_z"], g["settings"]["line_pressure"], g["tray_time"][11:] or "?",
                ("  !! TEST: tip raised %g mm" % g["clearance_mm"]) if g["clearance_mm"] else ""),
@@ -215,6 +216,9 @@ def run_many(g, plans, say=None, ask=None, stop=None, start_z=None, checklist=Tr
         g.log.info("ASSEMBLY start%s: %s", "" if glue else " (pick and place only, no glue)",
                    describe(p, up, start_z).replace("\n", " | "))
     say("assembly: %s, %s%s" % (p0["type"], names, "" if glue else " (pick and place only, no glue)"))
+    # each position's pick and place: "todo", "busy", "done", "skipped" or "stopped" (the Pick & place
+    # tab's row, as the glue's; operator 2026-12-06)
+    g.pp_positions = {_slot_pos(p): "todo" for p in plans}
 
     glued = []
 
@@ -275,9 +279,36 @@ def run_many(g, plans, say=None, ask=None, stop=None, start_z=None, checklist=Tr
         ends = [None] * len(plans)
 
     out = []
+    try:
+        _pick_and_place_all(g, plans, ends, out, glue, check, say, ask, start_z, stage)
+    except BaseException:
+        for k, v in g.pp_positions.items():
+            if v == "busy":
+                g.pp_positions[k] = "stopped"
+        raise
+    finish(g, say=say)
+    if ask is not None and not g.dry_run:
+        placed = [p for p, r in zip(plans, out) if not r["skipped"]]
+        ask("Assembly done", "%s placed%s; their o-ring lines (%s) hold the PUTs while the glue cures.\n"
+                             "Transfer the PUT vacuum to the external pump if needed."
+            % (", ".join(where(p) for p in placed) or "nothing",
+               "; SKIPPED: " + ", ".join(where(p) for p, r in zip(plans, out) if r["skipped"])
+               if len(placed) < len(plans) else "",
+               ", ".join(str(p["selection"]["ring_line"]) for p in placed)))
+    return {"positions": out}
+
+
+def _slot_pos(p):
+    return int(p["selection"]["slot"]), int(p["selection"]["pos"])
+
+
+def _pick_and_place_all(g, plans, ends, out, glue, check, say, ask, start_z, stage):
+    """Pick and place on every position in order (retry / skip / stop on a failure); out gets one
+    result per position; g.pp_positions follows."""
     for p, t_glue in zip(plans, ends):
         sel = p["selection"]
         stage("pick and place", p)
+        g.pp_positions[_slot_pos(p)] = "busy"
         while True:
             try:
                 contact = _pick_and_place(g, p, check, say, ask, start_z)
@@ -288,6 +319,7 @@ def run_many(g, plans, say=None, ask=None, stop=None, start_z=None, checklist=Tr
                 say("assembly: %s placed%s" % (where(p), after))
                 out.append({"slot": sel["slot"], "pos": sel["pos"], "contact": contact, "glue_to_place_s": dt,
                             "skipped": False})
+                g.pp_positions[_slot_pos(p)] = "done"
                 break
             except pickplace.PickPlaceError as e:
                 g.log.error("ASSEMBLY %s: %s", where(p), e)
@@ -304,18 +336,9 @@ def run_many(g, plans, say=None, ask=None, stop=None, start_z=None, checklist=Tr
                     say("assembly: %s SKIPPED: %s" % (where(p), e))
                     out.append({"slot": sel["slot"], "pos": sel["pos"], "contact": None, "glue_to_place_s": None,
                                 "skipped": True, "error": str(e)})
+                    g.pp_positions[_slot_pos(p)] = "skipped"
                     break
                 raise AssemblyError("%s: %s (stopped by the operator)" % (where(p), e))
-    finish(g, say=say)
-    if ask is not None and not g.dry_run:
-        placed = [p for p, r in zip(plans, out) if not r["skipped"]]
-        ask("Assembly done", "%s placed%s; their o-ring lines (%s) hold the PUTs while the glue cures.\n"
-                             "Transfer the PUT vacuum to the external pump if needed."
-            % (", ".join(where(p) for p in placed) or "nothing",
-               "; SKIPPED: " + ", ".join(where(p) for p, r in zip(plans, out) if r["skipped"])
-               if len(placed) < len(plans) else "",
-               ", ".join(str(p["selection"]["ring_line"]) for p in placed)))
-    return {"positions": out}
 
 
 def _pick_and_place(g, p, check, say, ask, start_z):

@@ -184,9 +184,11 @@ Component tray 1 is TTU's folder `0`, tray 2 is folder `1`.
 
 - **Webcam first** (`partmodel.py`), with fresh pictures of each part right before its
   microscope step. It fits the part's hexagon outline, then the silicon's cut corners or the
-  hexaboard's FD dots, and centres the head on two of them. Silicon and trays are pictured at
-  Z 0; hexaboards at Z 40, webcam focus 65. Corrections are learned from every measured part,
-  per height.
+  hexaboard's FD dots, and centres the head on two of them. Trays are pictured at Z 0. The
+  centring pictures are lowered: hexaboards at Z 40, silicon corners at Z 60, both at webcam
+  focus 65. Silicon went back to Z 60 on 2026-12-06: at Z 0 a corner on component tray 1 was
+  sometimes read 0.5–0.9 mm outward, onto a shiny band just outside the edge. Corrections are
+  learned from every measured part, per height.
 - **Microscope:** the next fiducial is predicted from those recorded (shift, then shift and
   turn). Focus steps until sharper is worse; hexaboard holes focus on the backlit edge. If that
   doesn't settle, a careful sweep runs around the predicted Z: ±0.3 mm, or ±0.9 mm for
@@ -236,9 +238,10 @@ Dispense tab and the run, `dispense.py`: LabVIEW's Sensor Dispense with its prov
   Glue ON 450 ms before the tip is down. Unlike LabVIEW, the line starts once Z has arrived.
 - **Glue Z** = TF Z + syringe row − thickness − pedestal row + tip offset − 0.35.
   **Thickness** (Run panel, no default) is what sits on the pedestal; a module also subtracts
-  the **silicon** (120/200/300 µm, default 300).
-- **Secure syringe** starts every glue run (the tip on the pedestal; the thickness isn't used
-  there) and **Remove syringe** ends it (over the same XY at the travel height, no lowering).
+  the **silicon** (120/200/300 µm, default 300) plus its **80 µm tape**. A protomodule
+  subtracts neither.
+- **Secure syringe** starts every glue run (the tip on the pedestal; the thickness and the
+  silicon aren't used there, so its height is the same for every part) and **Remove syringe** ends it (over the same XY at the travel height, no lowering).
 - **Dispense GLUE** covers every ticked position: measure their trays (when ticked), Secure
   syringe, the glue on each, Remove syringe, then the webcam's pictures of the glue (as in
   the assembly).

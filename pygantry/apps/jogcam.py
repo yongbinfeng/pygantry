@@ -730,7 +730,7 @@ class JogCamApp:
         ttk.Label(row, text="(0 = LabVIEW)", style="Help.TLabel").pack(side="left")
         ttk.Label(dp, text="thickness: LabVIEW's 'Proposed thickness for assembly dispense' (from the parts "
                            "database). silicon: module only, the glue goes on the silicon (120 / 200 / 300 um, "
-                           "default 300).\nA run: measure the chosen positions' trays (when ticked), Secure "
+                           "default 300; its 80 um tape is added).\nA run: measure the chosen positions' trays (when ticked), Secure "
                            "syringe, the glue on every ticked position, Remove syringe.",
                   style="Help.TLabel", justify="left").pack(anchor="w")
         self.disp_info = ttk.Label(dp, font=info_font, justify="left")
@@ -835,6 +835,8 @@ class JogCamApp:
             self.pp_lights[key] = (lt, lb, text)
         self.pp_info = ttk.Label(pp_, font=info_font, justify="left")
         self.pp_info.pack(anchor="w", pady=(4, 0))
+        # each position's pick and place, as the glue's row (operator 2026-12-06): done, busy, to do, stopped
+        self.pp_pos_lbls = self._glue_row(pp_, label="pick & place:")
         row = ttk.Frame(pp_); row.pack(fill="x", pady=(4, 0))
         ttk.Button(row, text="Show plan", width=11, command=self.pp_show).pack(side="left", padx=1)
         ttk.Button(row, text="1 Pick up PUT", width=13, command=lambda: self.pp_step("put")).pack(side="left", padx=1)
@@ -2029,18 +2031,19 @@ class JogCamApp:
         w.configure(**kw)
         w.page_state = state
 
-    def _glue_row(self, parent):
+    def _glue_row(self, parent, label="glue:"):
         row = ttk.Frame(parent); row.pack(fill="x", pady=(2, 0))
-        ttk.Label(row, text="glue:", font=("Segoe UI", 9, "bold")).pack(side="left", padx=(0, 4))
+        ttk.Label(row, text=label, font=("Segoe UI", 9, "bold")).pack(side="left", padx=(0, 4))
         out = {}
         for k in self.TARGETS:
             out[k] = self._chip(row, "slot %d pos %d" % k)
             out[k].pack(side="left", padx=(0, 3))
         return out
 
-    def _glue_states(self):
-        """{(slot, pos): state} for the glue row: this run's (dispense.run_many), else the Run panel's ticks."""
-        gp = dict(getattr(self.g, "glue_positions", None) or {})
+    def _glue_states(self, attr="glue_positions"):
+        """{(slot, pos): state} for the glue row: this run's (dispense.run_many), else the Run panel's ticks.
+        attr "pp_positions": the pick and place row (assembly.run_many, Run 1-2-3)."""
+        gp = dict(getattr(self.g, attr, None) or {})
         used = self._run_keys() if hasattr(self, "tg_run") else set()
         blink = int(time.time() * 2) % 2 == 0
         out = {}
@@ -2050,13 +2053,16 @@ class JogCamApp:
         return out
 
     def _show_glue_positions(self):
-        states = self._glue_states()
-        if states == getattr(self, "_glue_shown", None):
-            return
-        self._glue_shown = states
-        for k, lbl in (getattr(self, "disp_glue_lbls", None) or {}).items():
-            mark = {"done": "  " + chr(0x2713), "stopped": "  !"}.get(states[k], "")
-            self._paint_chip(lbl, states[k], "slot %d pos %d%s" % (k[0], k[1], mark))
+        for attr, lbls_name, shown in (("glue_positions", "disp_glue_lbls", "_glue_shown"),
+                                       ("pp_positions", "pp_pos_lbls", "_pp_shown")):
+            states = self._glue_states(attr)
+            if states == getattr(self, shown, None):
+                continue
+            setattr(self, shown, states)
+            for k, lbl in (getattr(self, lbls_name, None) or {}).items():
+                st = states[k]
+                mark = {"done": "  " + chr(0x2713), "stopped": "  !", "skipped": "  " + chr(0x2717)}.get(st, "")
+                self._paint_chip(lbl, "stopped" if st == "skipped" else st, "slot %d pos %d%s" % (k[0], k[1], mark))
 
     def _guide_radius(self):
         """The Fiducials dropdown's fiducial size (features.json display_radius_px), drawn around
@@ -3319,19 +3325,29 @@ class JogCamApp:
         def run():
             out = []
             self.env_at_start("pick&place %s" % which)
-            if check_first:
-                components.check_center(g, comp, ask=ask, say=self.say)       # no PUT on the head yet
-            if which in ("put", "all"):
-                out.append("PUT contact Z %.3f" % pickplace.pick_up_put(g, put, say=self.say, start_z=z_put))
-            if which in ("comp", "all"):
-                out.append("part contact Z %.3f" % pickplace.pick_up_component(g, comp, vac, say=self.say, ask=ask,
-                                                                              start_z=z_comp))
+            key = (int(slot), int(pos))                # the tab's pick & place row (operator 2026-12-06)
             if which in ("place", "all"):
-                out.append("placed, contact Z %.3f" % pickplace.put_down(g, tr, pos, slot, thick, say=self.say,
-                                                                          start_z=z_place, pattern=pattern,
-                                                                          allow_unmeasured=unmeasured_ok))
-                now = datetime.datetime.now()      # the DB record: placed = the assembly's end
-                self.ui_calls.put(lambda: self._db_auto(end=now))
+                g.pp_positions = dict(getattr(g, "pp_positions", None) or {})
+                g.pp_positions[key] = "busy"
+            try:
+                if check_first:
+                    components.check_center(g, comp, ask=ask, say=self.say)       # no PUT on the head yet
+                if which in ("put", "all"):
+                    out.append("PUT contact Z %.3f" % pickplace.pick_up_put(g, put, say=self.say, start_z=z_put))
+                if which in ("comp", "all"):
+                    out.append("part contact Z %.3f" % pickplace.pick_up_component(g, comp, vac, say=self.say,
+                                                                                  ask=ask, start_z=z_comp))
+                if which in ("place", "all"):
+                    out.append("placed, contact Z %.3f" % pickplace.put_down(g, tr, pos, slot, thick, say=self.say,
+                                                                              start_z=z_place, pattern=pattern,
+                                                                              allow_unmeasured=unmeasured_ok))
+                    g.pp_positions[key] = "done"
+                    now = datetime.datetime.now()      # the DB record: placed = the assembly's end
+                    self.ui_calls.put(lambda: self._db_auto(end=now))
+            except BaseException:
+                if (getattr(g, "pp_positions", None) or {}).get(key) == "busy":
+                    g.pp_positions[key] = "stopped"
+                raise
             return "; ".join(out)
         self.submit("pick&place %s" % which, run)
 
@@ -5349,7 +5365,13 @@ class JogCamApp:
             s.guess, s.guess_from, s.own_guess = {}, "edge search", set()
             self._webcam_guess(s)
         if getattr(s, "webcam_unconfirmed", None) and not s.measured and not self.g.dry_run:
-            # operator 2026-12-03: report rather than guide the microscope to a wrong spot
+            # operator 2026-12-03: report rather than guide the microscope to a wrong spot. The part's own
+            # exposure first (2026-12-06: a silicon was handed over at the assembly tray's 15 ms, not its 5)
+            try:
+                self.g.camera_choice = None
+                self.g.apply_camera_for(s.feature)
+            except Exception as e:                     # noqa: BLE001 - the operator can set it
+                self.g.log.warning("camera for %s before the handover: %s", s.feature, e)
             first = [n for n in todo if n not in s.measured][:1]
             self._op_wait(why="%s: %s; its outline's guess can be mm off. Find %s with the microscope (Go to, jog, "
                               "Align), Record it, then Resume" % (s.label, s.webcam_unconfirmed,
@@ -5384,13 +5406,36 @@ class JogCamApp:
             if s.kind in hbcode.LABEL:
                 s.now_fid = "ID"
                 out = "%s; %s" % (out, self._hexaboard_id(s))   # its label's ID (operator 2026-11-24)
+                if getattr(s, "hb_id_failed", None):
+                    self._hb_id_rotation_check(s)
         return out
+
+    def _hb_id_rotation_check(self, s):
+        """Worker: the label's code was looked for and not found or not read. That can mean the board
+        is turned (e.g. 180 deg: FD1 where FD4 should be, the label elsewhere), so the operator checks
+        its rotation and confirms (operator 2026-12-06); Cancel stops here. Always asked (by eye)."""
+        why = s.hb_id_failed
+        self.say("!! %s: hexaboard ID not read (%s): check the board's rotation" % (s.label, why))
+        self.g.log.warning("%s: hexaboard ID not read (%s): rotation check asked", s.label, why)
+        ok = self._ask_ok("!! Hexaboard ID not read: check the rotation",
+                          "%s: the label's code was not found or not read (%s).\n\n"
+                          "This can mean the board is turned on the tray (e.g. by 180 deg: FD1 where FD4 "
+                          "should be, the label in another place).\n"
+                          "Check the board's rotation on the tray.\n\n"
+                          "OK: the rotation is right, go on (read the ID again later: Read HB ID).\n"
+                          "Cancel: stop here (its 4 FDs are recorded; turn the board and measure it again)."
+                          % (s.label, why))
+        if not ok:
+            raise components.ComponentError("%s: stopped: hexaboard ID not read, the operator is checking its "
+                                            "rotation" % s.label)
+        self.g.log.info("%s: rotation confirmed by the operator (ID not read)", s.label)
 
     def _hexaboard_id(self, s):
         """Worker, after a hexaboard's 4 FDs and its webcam reference: its ID from the label's Data
         Matrix (hbcode.read: head over the label, lowered, focused), kept with the measurement and
         put into the DB record tab. Never in the way: not read, the measurement stands and the ID
         can be read again (Read HB ID, job read_hexaboard_id) or typed (job set_hexaboard_id)."""
+        s.hb_id_failed = None                  # looked for and not read: the rotation check (2026-12-06)
         if self.wc_cal is None:
             return "hexaboard ID not read (webcam not calibrated)"
         if self.g.dry_run:
@@ -5402,9 +5447,12 @@ class JogCamApp:
                                                                        "hexaboard_labels"))
         except (hbcode.HBCodeError, webcam.WebcamError, ImportError, OSError) as e:
             self.say("%s: hexaboard ID not read: %s" % (s.label, e))
+            s.hb_id_failed = str(e)
             return "hexaboard ID not read (%s)" % e
         s.hb_read = res
         if not res["id"]:
+            s.hb_id_failed = ("code read differently: " + ", ".join(res["reads"]) if res["reads"]
+                              else "no code found where the label should be")
             return "hexaboard ID not read (reads: %s; picture %s)" % (", ".join(res["reads"]) or "none", res["image"])
         hid = res["id"]
         components.set_hexaboard_id(self.g, r, hid, res["image"], read_by="label (webcam, %d reads)" % len(res["reads"]))
