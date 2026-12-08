@@ -18,6 +18,8 @@ nothing to it.
 - **[Technical reference](docs/reference.md):** how it works, the numbers behind each
   setting, the job interface, files and hardware.
 - **[CLAUDE.md](CLAUDE.md):** for an AI agent picking up the work: the rules and how to test.
+- **[Adapting to another gantry](docs/porting.md):** what is TTU's, where each setting lives,
+  and the bring-up order.
 
 ## Setup
 
@@ -25,7 +27,7 @@ pygantry has its own virtual environment, 32-bit Python 3.9, to match the 32-bit
 NI-DAQmx and NI-IMAQdx drivers. Run every command from this folder.
 
 ```
-py -3.9 -m venv .venv
+py -3.9-32 -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 

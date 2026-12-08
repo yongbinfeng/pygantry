@@ -4,6 +4,13 @@ Context for an AI agent picking up work on pygantry. Read this first, then
 [docs/reference.md](docs/reference.md) (how everything works) and, for the operator's view,
 [docs/user-manual.md](docs/user-manual.md).
 
+**Adapting pygantry to another gantry?** Read [docs/porting.md](docs/porting.md) first.
+- The hard rules below apply at any site.
+- The machine facts and most numbers in the docs are TTU's.
+- Before the first Arm on other wiring: the o-ring and component vacuum lines are looked up by
+  DAQ channel number (`pickplace.REGION_VALVES`), so a different wiring switches the wrong
+  line.
+
 ## What this is
 
 pygantry controls TTU's HGCAL module assembly gantry. The hardware is an Aerotech A3200, an NI
@@ -78,6 +85,8 @@ assembly runs happen on this machine, so be careful with anything that can reach
 
 ## Machine facts that are easy to get wrong
 
+All of these are for TTU's gantry.
+
 - **Z:** Z+ is down. Z 0 is the top and the travel height, and Z 0 is free to move in XY.
   Limits are X 0–1250 and Z 0–90 mm.
 - **Lowering the webcam:** fine to Z 65–70 over trays and silicon, and to Z 60 over hexaboards.
@@ -89,7 +98,8 @@ assembly runs happen on this machine, so be careful with anything that can reach
   sessions.
 - **Webcam centring:** trays at Z 0; silicon corners at Z 60 and hexaboards at Z 40, both at
   focus 65.
-- **Exposures:** silicon 5 ms, trays 15 ms, hexaboard 50 ms at gain 2.
+- **Microscope exposures:** silicon 5 ms, trays 15 ms, hexaboard 50 ms at gain 2. The webcam
+  runs on auto exposure.
 - **One vacuum supply:** a leaking line (often a hexaboard not lying flat) weakens every other
   line, including the head's.
 
@@ -102,6 +112,6 @@ assembly runs happen on this machine, so be careful with anything that can reach
 | Measuring | `tray.py`, `components.py`, `fidsession.py`, `fiducials.py`, `webcam.py`, `partmodel.py`, `hbcode.py` |
 | Hardware and safety | `gantry.py`, `safety.py`, `drivers/` |
 | Job interface | `jobs.py`, `scripts/gantry_job.py` |
-| Settings | `config/machine.json`, `assembly_data/` (TTU's files, read-only) |
+| Settings | `config/machine.json`, `assembly_data/` (TTU's files, read-only), and module constants such as `dispense.SETTINGS`, `pickplace.SETTINGS`, `webcam.TRACK` (list in docs/porting.md) |
 | Learned state | `out/` (`good_camera.json`, `webcam_*.json`, last measurements), `config/part_models.json` |
 | Run record | `logs/<date>.log`, `out/images/`, `data/glue_pictures/`, `out/db_records/` |

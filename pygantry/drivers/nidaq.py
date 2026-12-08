@@ -3,7 +3,8 @@
 Reads open input tasks only on the lines named in Sensors.txt. Writes (valves) go only to the
 module named in Valves.txt and must be called through pygantry.gantry.Gantry (arm switch).
 Verified read-only on the TTU gantry (2026-11-11). all_valves_off and read_valves ran on the
-gantry 2026-11-12 (all 14 valves read off before and after). set_valve ON has not been run yet.
+gantry 2026-11-12 (all 14 valves read off before and after). set_valve ON has run in every
+pick and place and assembly on the gantry since mid-November 2026.
 """
 import nidaqmx
 from nidaqmx.constants import LineGrouping

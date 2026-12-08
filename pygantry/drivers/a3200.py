@@ -4,7 +4,8 @@ Implements pygantry.motion.Motion. This driver does NO safety checking: use it o
 pygantry.gantry.Gantry, which enforces limits, the arm switch and the interlocks.
 
 Verified read-only on the TTU gantry (2026-11-11): connect, diagnostics, parameters.
-The motion calls (enable, home, move, abort) follow the .NET API but have NOT been run yet.
+The motion calls (enable, home, move, abort) first ran on the TTU gantry on 2026-11-11 and
+have run in every live session since.
 """
 import os
 import sys

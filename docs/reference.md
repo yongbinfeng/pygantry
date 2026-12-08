@@ -1,7 +1,8 @@
 # pygantry technical reference
 
 How pygantry works and why. This is for whoever changes the code or needs the numbers behind a
-setting. For running the gantry, see the [user manual](user-manual.md).
+setting. For running the gantry, see the [user manual](user-manual.md). The numbers here are
+TTU's; for another gantry, see [porting.md](porting.md).
 
 ## Repository
 
@@ -27,7 +28,7 @@ pygantry/
   fiducial_vision/     fiducial detection (pygantry's own copy) and the microscope calibration
   assembly_data/       TTU's Assembly Data files that pygantry reads, plus their format notes
   config/              machine.json (limits, speeds, homing, camera) and the webcam's tray templates
-  docs/                the user manual, this reference, the screenshots
+  docs/                the user manual, this reference, porting.md, the screenshots
   scripts/             gantry_job.py (job client), read-only hardware checks, exposure series
   tests/               simulator tests, plus one read-only hardware test
 ```
@@ -195,6 +196,9 @@ assembly position always match:
 - slot 1 uses PUT rows 1/2, component lines 1/2 and o-ring lines 1/2;
 - slot 2 uses 3/4.
 
+The component and o-ring lines are found by DAQ channel number, from LabVIEW's pin map
+(`pickplace.REGION_VALVES`, `REGION_SENSORS`), not by their names.
+
 The steps:
 1. **Pick up PUT:** lower onto it until the compression sensor trips, then Tool Primary vacuum.
 2. **Pick up part:** lower onto the part, then Tool Secondary vacuum.
@@ -307,7 +311,7 @@ The client prints the GUI's messages and exits 0 only when the job is done.
 | Aerotech A3200 | `Aerotech.A3200.dll` through pythonnet | axes X, Y (YY its partner), Z, U |
 | NI cDAQ-9178 | nidaqmx | Mod1 NI 9476 valves, Mod5 NI 9403 sensors |
 | Nordson EFD Ultimus V | pyserial, COM3, 115200 8N1 | pressure `PS` in 0.1 psi |
-| IDS U3-368xXCP-M microscope camera | IMAQdx, `cam7` (bound to its serial) | 2592 × 1944, field about 1.15 × 0.86 mm |
+| IDS U3-368xXCP-M microscope camera | IMAQdx, `cam7` (its NI MAX name, which MAX ties to the camera's serial) | 2592 × 1944, field about 1.15 × 0.86 mm |
 | Logitech C922 webcam on the head | DirectShow index 0 | turned 180°; manual focus |
 
 `scripts/phase0_*.py` check each device read-only (nothing moves or switches).
