@@ -68,7 +68,7 @@ These are module constants. Measure them on your gantry, then edit them.
 |---|---|---|
 | Contact Z offsets | `pickplace.SETTINGS["contact_z_offset_mm"]` | PUT −10.266, part −8.704, place −43.079 |
 | Pick and place speeds and waits | `pickplace.SETTINGS` | LabVIEW's |
-| Glue pressures, speeds, glue-off lead | `dispense.SETTINGS` | 19.5 / 12.5 psi, 15 / 20 mm/s |
+| Glue pressures, speeds, glue-off lead | `dispense.SETTINGS` | 19.5 / 12.5 psi, 20 mm/s both (module file made for 15: `rescale_timing`) |
 | Glue pattern and corrections per type | `dispense.PATTERNS`, `dispense.CORRECTIONS` | LD Full |
 | Silicon thicknesses, module tape | `dispense.SILICON_UM`, `SILICON_DEFAULT_UM`, `TAPE_UM` | 120/200/300 µm, 80 µm |
 | Part kinds: fiducials, size, Z window | `components.TYPES` (`z_range` is in TTU's absolute Z) | LD Full sensor, hexaboard |

@@ -5,15 +5,19 @@ import pytest
 
 from pygantry import dispense
 
+MODULE_GLUE_SPEED = dispense.SETTINGS["Module LD Full"]["glue_speed"]     # tells a glue line from the others
+
 
 def test_labview_settings_module_and_protomodule():
     assert set(dispense.SETTINGS) == {"Module LD Full", "Protomodule LD Full"}
     s = dispense.SETTINGS["Module LD Full"]
-    assert (s["line_pressure"], s["tip_adjust_mm"], s["glue_speed"]) == (19.5, -0.35, 15.0)    # operator
+    assert (s["line_pressure"], s["tip_adjust_mm"], s["glue_speed"]) == (19.5, -0.35, 20.0)    # operator
+    #                      (module glue speed 20 mm/s, LabVIEW 15: operator 2026-12-09)
     assert (s["z_height_mm"], s["z_speed"], s["on_lead_ms"], s["off_lead_ms"]) == (30.0, 14.0, 450.0, 0.0)
     #                      (module: no early glue stop, operator 2026-11-17)
     s = dispense.SETTINGS["Protomodule LD Full"]
-    assert (s["line_pressure"], s["tip_adjust_mm"], s["glue_speed"], s["move_speed"]) == (12.5, -0.35, 20.0, 300.0)
+    assert (s["line_pressure"], s["tip_adjust_mm"], s["glue_speed"], s["move_speed"]) == (12.5, -0.15, 20.0, 300.0)
+    #                      (protomodule tip 0.2 mm lower than LabVIEW's -0.35: operator 2026-12-09)
     assert (s["z_height_mm"], s["z_speed"], s["on_lead_ms"], s["off_lead_ms"]) == (30.0, 14.0, 450.0, 100.0)
 
 
@@ -51,9 +55,23 @@ def test_syringe_spot_does_not_depend_on_the_parts():
         assert p["syringe"][2] == pytest.approx(z_s)
         assert p["glue_z"] - z_s == pytest.approx(dispense.plan(TRAY3, 1, 0.0)["glue_z"] - z_s - t)
     # LabVIEW's protomodule numbers (base plate 1.6 mm): glue 83.609, wait 53.609 (30 above);
-    # pygantry on tonight's tray 3 measurement: glue 83.804 (0.195 lower, within precision)
+    # pygantry on tonight's tray 3 measurement: glue 83.804 (0.195 lower, within precision), and
+    # 0.2 lower again since the protomodule tip stops 0.15 mm short (operator 2026-12-09)
     p = dispense.plan(TRAY3, 1, 1.6, pattern="Protomodule LD Full")
-    assert p["glue_z"] == pytest.approx(83.609, abs=0.25) and p["wait_z"] == pytest.approx(p["glue_z"] - 30)
+    assert p["glue_z"] == pytest.approx(83.609 + 0.2, abs=0.25) and p["wait_z"] == pytest.approx(p["glue_z"] - 30)
+
+
+def test_protomodule_tip_0_2_mm_lower_than_labview():
+    """Operator 2026-12-09: "for protomodule, lower the dispensing by 200 micron more, increase the
+    z": the tip stops 0.15 mm short of the surface (LabVIEW 0.35), Z+ down. The module keeps 0.35,
+    and the syringe spot (Secure syringe) doesn't move."""
+    proto = dispense.plan(TRAY3, 1, 1.6, pattern="Protomodule LD Full")
+    module = dispense.plan(TRAY3, 1, 1.6, pattern="Module LD Full", silicon=0)
+    assert proto["glue_z"] == pytest.approx(proto["tip_z"] + 0.2 - 0.35)          # 0.2 mm lower
+    assert module["glue_z"] == pytest.approx(module["tip_z"] - 0.35)
+    assert proto["wait_z"] == pytest.approx(proto["glue_z"] - 30.0)               # same 30 mm descent
+    assert proto["syringe"] == module["syringe"]
+    assert "tip 0.15 mm up" in dispense.describe(proto)
 
 
 def test_timing_file_read():
@@ -61,12 +79,34 @@ def test_timing_file_read():
     lines = dispense.read_lines("Module LD Full")
     assert lines[0] == (8.39, 85.09, 15.4, 81.04)                   # first line of LD_Full_Module
     t = dispense.read_timing("Module LD Full")
-    assert (t["speed"], t["time_down_ms"], t["time_dispense_ms"]) == (15.0, 300.0, 30.0)
+    assert (t["speed"], t["move_speed"], t["z_height_mm"]) == (15.0, 300.0, 30.0)
+    s = dispense.SETTINGS["Module LD Full"]       # the name's last two: LabVIEW's move speed and Z height
+    assert (t["move_speed"], t["z_height_mm"]) == (s["move_speed"], s["z_height_mm"])
     assert len(t["pairs"]) == 26 and t["pairs"][0] == (2246.0, 576.0)
-    assert t["speed"] == dispense.SETTINGS["Module LD Full"]["glue_speed"]
-    # the second number is the line's drawing time at the glue speed (with acceleration)
+    # the second number is the line's drawing time at the file's speed (with acceleration)
     for (x1, y1, x2, y2), (_, ms) in zip(lines, t["pairs"]):
         assert 12 < math.hypot(x2 - x1, y2 - y1) / (ms / 1000.0) < 15.5
+
+
+def test_module_timing_rescaled_to_its_glue_speed():
+    """Operator 2026-12-09: the module glues at 20 mm/s; LabVIEW's file is for 15. Each line keeps
+    the file's extra over its length and is redrawn at 20 mm/s; the time to go down is unchanged."""
+    lines = dispense.read_lines("Module LD Full")
+    t = dispense.read_timing("Module LD Full")
+    p = dispense.plan(TRAY3, 1, 0.3)
+    assert p["timing_speed"] == 15.0 and p["settings"]["glue_speed"] == 20.0
+    for (x1, y1, x2, y2), (down, disp), (down2, disp2), line in zip(lines, t["pairs"], p["timing_pairs"], p["lines"]):
+        length = math.hypot(x2 - x1, y2 - y1)
+        assert down2 == down
+        assert disp2 == pytest.approx(disp - 1000.0 * length / 15.0 + 1000.0 * length / 20.0, abs=0.1)
+        assert disp2 - 1000.0 * length / 20.0 == pytest.approx(disp - 1000.0 * length / 15.0, abs=0.1)
+        assert line["t_off_ms"] == pytest.approx(disp2, abs=0.1)        # module: no early stop
+    assert p["timing_pairs"][0][1] == pytest.approx(441.1, abs=0.1)   # line 1: 8.096 mm, 576 ms at 15 mm/s
+    assert "rescaled to 20 mm/s" in dispense.summary("Module LD Full")
+    # the protomodule's file is for its own speed: used as it is
+    pp = dispense.plan(TRAY3, 1, 1.4, pattern="Protomodule LD Full")
+    assert pp["timing_pairs"] == dispense.read_timing("Protomodule LD Full")["pairs"]
+    assert "rescaled" not in dispense.summary("Protomodule LD Full")
 
 
 def test_tip_offset():
@@ -178,7 +218,8 @@ def test_glue_height_chain():
 def test_timing_offsets_from_labview_delays():
     p = dispense.plan(TRAY3, 1, 0.3)
     # ON = TtGD - 450, OFF = TtD - 450 (operator 2026-11-14; was - 740, which gave 0 for line 1)
-    assert p["lines"][0]["t_on_ms"] == 2246.0 - 450 and p["lines"][0]["t_off_ms"] == 576.0      # module: no early stop
+    assert p["lines"][0]["t_on_ms"] == 2246.0 - 450                  # the time to go down is not rescaled
+    assert p["lines"][0]["t_off_ms"] == p["timing_pairs"][0][1]       # module: no early stop (at 20 mm/s)
     long_line = max(p["lines"], key=lambda l: l["t_off_ms"])
     assert long_line["t_off_ms"] > 0
 
@@ -212,7 +253,7 @@ def test_failure_while_glue_is_on_turns_it_off(cfg, monkeypatch, abort):
     n = {"line": 0}
 
     def move(targets, speed=None, wait=True, **k):
-        if set(targets) == {"x", "y"} and speed == 15.0:     # a glue line
+        if set(targets) == {"x", "y"} and speed == MODULE_GLUE_SPEED:     # a glue line
             n["line"] += 1
             if n["line"] == 3:                               # line 3: the glue was just turned on
                 assert g.dispensing
@@ -442,7 +483,7 @@ def test_glue_off_fires_during_a_blocking_line_move(cfg):
     real_move = g.motion.move_abs
 
     def move_abs(targets, speed):
-        if len(targets) > 1 and speed == 15.0:                # a glue line: blocks like the A3200
+        if len(targets) > 1 and speed == MODULE_GLUE_SPEED:   # a glue line: blocks like the A3200
             events.append(("line start", _t.monotonic()))
             _t.sleep(0.8)
             real_move(targets, speed)
@@ -471,7 +512,8 @@ def test_glue_off_fires_during_a_blocking_line_move(cfg):
 
 def test_first_move_and_speeds_as_labview(cfg, monkeypatch):
     """LabVIEW speeds: travel Z up 30 (Clear.vi 100, controller clamp 30), XY 300 (dispense Move
-    Speed), U 25, Z down 15 (ClearXYZTheta Go); per line Z 14 down/up, glue 15, between lines 300.
+    Speed), U 25, Z down 15 (ClearXYZTheta Go); per line Z 14 down/up, glue 20 (LabVIEW 15; operator
+    2026-12-09: 20 for the module too), between lines 300.
     The first move turns U like ClearXYZTheta Go: XY, then U to the pattern's angle (Straighten),
     then Z down to the waiting height; with the head at the top already, no Z up first."""
     monkeypatch.setattr(dispense, "time", FakeClock())
@@ -483,7 +525,7 @@ def test_first_move_and_speeds_as_labview(cfg, monkeypatch):
     moves = [(tuple(sorted(e[1])), e[2]) for e in g.motion.history[n0:] if e[0] == "move_abs"]
     assert moves[:4] == [(("Z",), 30.0), (("X", "Y"), 300.0), (("U",), 25.0), (("Z",), 15.0)]
     line = moves[4:8]
-    assert line == [(("Z",), 14.0), (("X", "Y"), 15.0), (("Z",), 14.0), (("X", "Y"), 300.0)]
+    assert line == [(("Z",), 14.0), (("X", "Y"), 20.0), (("Z",), 14.0), (("X", "Y"), 300.0)]
     assert moves[-1] == (("Z",), 30.0)                       # back up to the travel height
     # again from the top, the head turned away (U 90): XY, then U (Straighten), then Z down
     g._move_now({"u": 90.0})

@@ -10,8 +10,12 @@ Sensor Dispense Build.vi + Add Tip Offset.vi + Go.vi do:
       (x1, y1) to (x2, y2), in mm relative to the part center; type 0 rows separate lines.
       (Legend: CAD Template.xls: "Cell Count | 0 cw, 1 ccw | Center X | Center Y | ... |
       Point 1 | Point 2".) TTU's two LD Full patterns are straight lines only.
-  Glue Pattern Data/Sensor Dispense/<pattern>/Timing/<speed>.<time to go down>.<time to
-      dispense>.txt   (e.g. 20.300.30), with two numbers per line (ms).
+  Glue Pattern Data/Sensor Dispense/<pattern>/Timing/<glue speed>.<move speed>.<Z height>.txt
+      (e.g. 20.300.30), with two numbers per line (ms): the line's time to go down and its time
+      to dispense, measured at those settings. The name's three numbers are most likely the glue
+      speed (mm/s), the speed between lines (mm/s) and the waiting height above the glue (mm):
+      300 and 30 match LabVIEW's Move Speed and Z height for both types. No file says so
+      (2026-12-09); pygantry uses only the glue speed from the name.
   Coordinate Data/Tool Offsets/Dispense Tip Offset.txt
       the syringe tip relative to the camera's focal point: X Y Z (mm).
 
@@ -21,7 +25,8 @@ protomodule 12.5 psi; 23 and 14.5 from 2026-11-24, 19.5 and 12 from 2026-11-16; 
 constants are 18.5 and 11.5):
   Default Settings.vi, "Module LD Full" case: Line Pressure 18.5, tip adjustment -0.35,
       pattern Sensor Dispense\\LD_Full_Module; glue speed 15 (the module case of the
-      protomodule/module switch; timing file 15.300.30.txt); move speed 300.
+      protomodule/module switch; timing file 15.300.30.txt); move speed 300. pygantry glues the
+      module at 20 mm/s (operator 2026-12-09), with the file's times rescaled (rescale_timing).
   Default Settings.vi, "Protomodule LD Full" case: Line Pressure 11.5, tip adjustment -0.35,
       pattern Sensor Dispense\\LD_Full_ProtoModule; glue speed 20 (timing file 20.300.30.txt);
       move speed 300.
@@ -69,7 +74,9 @@ SETTINGS = {
                                     #   be 19.5"; 23 from 2026-11-24, 19.5 from 2026-11-16;
                                     #   Default Settings.vi: 18.5)
         "tip_adjust_mm": -0.35,     # added to Z height: the tip stops 0.35 mm short of the surface
-        "glue_speed": 15.0,         # mm/s along a glue line (matches Timing/15.300.30.txt)
+        "glue_speed": 20.0,         # mm/s along a glue line: operator 2026-12-09 ("change glue speed to
+                                    #   20mm/s for both module and protomodule"); LabVIEW's is 15
+                                    #   (Timing/15.300.30.txt), whose times are rescaled (rescale_timing)
         "move_speed": 300.0,        # mm/s between lines
         "z_height_mm": 30.0,        # the tip waits this far above the glue height (Z Settings.vi)
         "z_speed": 14.0,            # mm/s down and up (Z Settings.vi)
@@ -82,7 +89,9 @@ SETTINGS = {
     "Protomodule LD Full": {
         "line_pressure": 12.5,      # operator 2026-12-04 (14.5 from 2026-11-24, 12 from 2026-11-16;
                                     #   Default Settings.vi, "Protomodule LD Full": 11.5)
-        "tip_adjust_mm": -0.35,
+        "tip_adjust_mm": -0.15,     # the tip stops 0.15 mm short of the surface: operator 2026-12-09
+                                    #   ("for protomodule, lower the dispensing by 200 micron more,
+                                    #   increase the z"); LabVIEW's -0.35 (Default Settings.vi)
         "glue_speed": 20.0,         # matches Timing/20.300.30.txt
         "move_speed": 300.0,
         "z_height_mm": 30.0,
@@ -121,20 +130,43 @@ def read_lines(pattern):
 
 
 def read_timing(pattern):
-    """{"speed": mm/s, "time_down_ms", "time_dispense_ms", "file", "pairs": [(a, b), ...]} from
-    the pattern's Timing/<speed>.<down>.<dispense>.txt (two numbers per glue line)."""
+    """{"speed": mm/s, "move_speed", "z_height_mm", "file", "pairs": [(down ms, dispense ms), ...]}
+    from the pattern's Timing/<glue speed>.<move speed>.<Z height>.txt (two numbers per glue line).
+    Only "speed" and "pairs" are used; the other two name numbers are shown in summary()."""
     tdir = os.path.join(PATTERN_DIR, PATTERNS.get(pattern, pattern), "Timing")
     files = sorted(f for f in os.listdir(tdir) if re.match(r"^\d+(\.\d+)?\.\d+\.\d+\.txt$", f))
     if len(files) != 1:
-        raise DispenseError("%s: expected one <speed>.<down>.<dispense>.txt, found %s" % (tdir, files))
+        raise DispenseError("%s: expected one <glue speed>.<move speed>.<Z height>.txt, found %s" % (tdir, files))
     name = files[0]
-    speed, down, disp = name[:-4].rsplit(".", 2)
+    speed, move, height = name[:-4].rsplit(".", 2)
     with open(os.path.join(tdir, name)) as f:
         nums = [float(t) for t in f.read().split()]
     if len(nums) % 2:
         raise DispenseError("%s: odd number of timing values" % name)
-    return {"speed": float(speed), "time_down_ms": float(down), "time_dispense_ms": float(disp), "file": name,
+    return {"speed": float(speed), "move_speed": float(move), "z_height_mm": float(height), "file": name,
             "pairs": [(nums[i], nums[i + 1]) for i in range(0, len(nums), 2)]}
+
+
+def rescale_timing(lines, pairs, file_speed, glue_speed):
+    """The timing pairs for glue_speed, from a timing file made for file_speed.
+
+    A timing file's time to dispense is the line's length at the file's speed plus a small extra
+    (the out/dispense_timing records to 2026-12-09: +37 ms at 15 mm/s, the module's file, +42 ms
+    at 20 mm/s, the protomodule's; the real XY move took length/speed + 77-80 ms from the line
+    command at both speeds). For another speed each line keeps its own extra and its length is
+    redrawn at the new speed: t = t_file - L / file_speed + L / glue_speed. That puts the glue
+    OFF where it is now relative to the line's end (operator 2026-12-09: module at 20 mm/s like
+    the protomodule, its file is for 15). The time to go down is unchanged (Z is the same)."""
+    if abs(float(file_speed) - float(glue_speed)) <= 1e-9:
+        return list(pairs)
+    if float(glue_speed) <= 0:
+        raise DispenseError("glue speed must be > 0 mm/s")
+    out = []
+    for (x1, y1, x2, y2), (t_down, t_disp) in zip(lines, pairs):
+        length = math.hypot(x2 - x1, y2 - y1)
+        out.append((t_down, round(t_disp - 1000.0 * length / float(file_speed)
+                                   + 1000.0 * length / float(glue_speed), 1)))
+    return out
 
 
 def tip_offset():
@@ -173,9 +205,12 @@ def summary(pattern="Module LD Full"):
     s = SETTINGS.get(pattern)
     extra = ("; pressure %g, glue %g mm/s, Z height %g mm at %g mm/s, tip %+g mm"
              % (s["line_pressure"], s["glue_speed"], s["z_height_mm"], s["z_speed"], s["tip_adjust_mm"])) if s else ""
-    return ("%s: %d glue lines, %.1f mm of glue; timing %s (speed %g mm/s, down %g ms, dispense %g ms), %d pairs%s"
-            % (pattern, len(lines), length, t["file"], t["speed"], t["time_down_ms"], t["time_dispense_ms"],
-               len(t["pairs"]), extra))
+    rescaled = ("; times to dispense rescaled to %g mm/s" % s["glue_speed"]
+                if s and abs(t["speed"] - s["glue_speed"]) > 1e-9 else "")
+    return ("%s: %d glue lines, %.1f mm of glue; timing %s (glue %g mm/s, moves %g mm/s, Z height %g mm), "
+            "%d pairs%s%s"
+            % (pattern, len(lines), length, t["file"], t["speed"], t["move_speed"], t["z_height_mm"],
+               len(t["pairs"]), rescaled, extra))
 
 
 # ---------------------------------------------------------------------------------------------
@@ -190,7 +225,8 @@ def summary(pattern="Module LD Full"):
 #   surface Z  = pos Z - thickness               (Carrier Tray Find Workspace.vi:
 #                - pedestal height row            Z + (-Thickness) + (Syringe ? 0 : -pedestal))
 #   tip Z      = surface Z + tip offset Z
-#   glue Z     = tip Z - 0.35                    (Default Settings: Tip Height = Z height - 0.35)
+#   glue Z     = tip Z - 0.35                    (Default Settings: Tip Height = Z height - 0.35;
+#                                                 protomodule: tip Z - 0.15, operator 2026-12-09)
 #   wait Z     = glue Z - 30                     (Z Settings: Z height 30; down at 14 mm/s. LabVIEW
 #                                                 live 2026-11-16: wait 53.609, glue 83.609)
 #
@@ -332,9 +368,7 @@ def plan(tray_result, position, thickness_mm, pattern="Module LD Full", clearanc
     timing = read_timing(pattern)
     if len(timing["pairs"]) != len(lines):
         raise DispenseError("%s: %d glue lines but %d timing pairs" % (pattern, len(lines), len(timing["pairs"])))
-    if abs(timing["speed"] - s["glue_speed"]) > 1e-9:
-        raise DispenseError("timing file %s is for %g mm/s, settings say %g"
-                            % (timing["file"], timing["speed"], s["glue_speed"]))
+    pairs = rescale_timing(lines, timing["pairs"], timing["speed"], s["glue_speed"])
     if float(clearance_mm) < 0:
         raise DispenseError("clearance must be >= 0 (it only raises the tip)")
     placed = place(lines, center, position, off)
@@ -342,7 +376,7 @@ def plan(tray_result, position, thickness_mm, pattern="Module LD Full", clearanc
     glue_z = tip_z + z_up_sign * (-s["tip_adjust_mm"] + float(clearance_mm))
     wait_z = glue_z + z_up_sign * s["z_height_mm"]          # LabVIEW: 30 above the glue height
     out = []
-    for (x1, y1, x2, y2), (t_down, t_disp) in zip(placed, timing["pairs"]):
+    for (x1, y1, x2, y2), (t_down, t_disp) in zip(placed, pairs):
         out.append({"start": (x1, y1), "end": (x2, y2),
                     # Go.vi: ON wait = TtGD - on_lead_ms, OFF wait = TtD - off_lead_ms; a
                     # negative wait is 0
@@ -365,7 +399,8 @@ def plan(tray_result, position, thickness_mm, pattern="Module LD Full", clearanc
             "corrections": list(corr) if corr else None,
             "corrections_file": CORRECTIONS[pattern] if corrections else None,
             "center": center, "tip_offset": tuple(off), "tip_z": tip_z, "glue_z": glue_z, "wait_z": wait_z,
-            "lines": out, "settings": s, "timing_file": timing["file"], "timing_pairs": timing["pairs"],
+            "lines": out, "settings": s, "timing_file": timing["file"], "timing_pairs": pairs,
+            "timing_speed": timing["speed"],
             "tray_time": tray_result.get("time", "")}
 
 

@@ -38,6 +38,8 @@ assembly runs happen on this machine, so be careful with anything that can reach
    LabVIEW block diagrams before changing a dispensing number. The few agreed exceptions are
    listed in docs/reference.md:
    - pressures 19.5 / 12.5 psi;
+   - module glue speed 20 mm/s, like the protomodule (LabVIEW: 15; its timing file is rescaled);
+   - the protomodule's tip 0.15 mm above the part (LabVIEW: 0.35);
    - no early glue stop for modules;
    - a module's silicon plus 80 µm tape.
 

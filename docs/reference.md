@@ -159,17 +159,27 @@ settings.
 | | Module LD Full | Protomodule LD Full |
 |---|---|---|
 | pattern | `LD_Full_Module` (26 lines) | `LD_Full_ProtoModule` (12 lines) |
-| timing file | `15.300.30.txt` | `20.300.30.txt` |
+| timing file | `15.300.30.txt` (made for 15 mm/s) | `20.300.30.txt` |
 | pressure | 19.5 psi | 12.5 psi |
-| glue speed | 15 mm/s | 20 mm/s |
+| glue speed | 20 mm/s (LabVIEW: 15) | 20 mm/s |
 | glue off before the line's end | 0 ms | 100 ms |
 | corrections | `Corrections_Module_LD_Full.txt` | `Corrections_Protomodule_LD_Full.txt` |
 
-- The tip is 0.35 mm above the part. It waits 30 mm above the glue height and moves at
-  300 mm/s between lines.
+- **Module glue speed** (operator 2026-12-09): 20 mm/s, like the protomodule. LabVIEW's is 15, and
+  its timing file was made for 15.
+  - `dispense.rescale_timing` redraws each line's time to dispense at 20 mm/s and keeps the file's
+    small extra per line: t = t_file − L/15 + L/20.
+  - The glue OFF then stays where it was relative to the line's end. In the recorded runs, the
+    file's times were the line length at its speed plus 37 ms (15 mm/s) or 42 ms (20 mm/s).
+  - At the same pressure, the module gets about a quarter less glue per mm than at 15 mm/s.
+
+- The tip is 0.35 mm above the part for a module (LabVIEW's), and 0.15 mm for a protomodule
+  (operator 2026-12-09: 0.2 mm lower than LabVIEW; `tip_adjust_mm`). It waits 30 mm above the
+  glue height and moves at 300 mm/s between lines.
 - The glue goes ON 450 ms before the tip is down. Unlike LabVIEW, the line starts once Z has
   arrived.
-- **Glue Z** = TF Z + syringe row − thickness − pedestal row + tip offset − 0.35.
+- **Glue Z** = TF Z + syringe row − thickness − pedestal row + tip offset − 0.35 (protomodule:
+  − 0.15).
   - **Thickness** (Run panel, no default) is what sits on the pedestal.
   - A module also subtracts the **silicon** (120/200/300 µm, default 300) plus its **80 µm
     tape** (`dispense.TAPE_UM`).
