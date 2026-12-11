@@ -33,7 +33,8 @@ assembly runs happen on this machine, so be careful with anything that can reach
    unless the user asks for it. Tests and `--sim` are always fine. The read-only device checks
    (`scripts/phase0_*.py`) need LabVIEW closed and the user's OK.
 2. **Vacuum is never turned off automatically.** The operator decides; closing the GUI only
-   reminds. Don't toggle the hexaboard tray lines during a run.
+   reminds. At the end of a run, the component trays and (after the o-ring clock) the o-rings
+   are turned off only on the operator's OK. Don't toggle the hexaboard tray lines during a run.
 3. **Dispensing matches LabVIEW exactly:** paths, speeds, Z heights and timings. Read the
    LabVIEW block diagrams before changing a dispensing number. The few agreed exceptions are
    listed in docs/reference.md:

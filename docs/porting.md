@@ -68,6 +68,8 @@ These are module constants. Measure them on your gantry, then edit them.
 |---|---|---|
 | Contact Z offsets | `pickplace.SETTINGS["contact_z_offset_mm"]` | PUT −10.266, part −8.704, place −43.079 |
 | Pick and place speeds and waits | `pickplace.SETTINGS` | LabVIEW's |
+| O-ring clock before the release question | `assembly.ORING_HOLD_MIN` | protomodule 5 min, module 20 min |
+| Tray exposure retries | `config/machine.json` `camera.features` | trays 15, 30, 8, 5 ms |
 | Glue pressures, speeds, glue-off lead | `dispense.SETTINGS` | 19.5 / 12.5 psi, 20 mm/s both (module file made for 15: `rescale_timing`) |
 | Glue pattern and corrections per type | `dispense.PATTERNS`, `dispense.CORRECTIONS` | LD Full |
 | Silicon thicknesses, module tape | `dispense.SILICON_UM`, `SILICON_DEFAULT_UM`, `TAPE_UM` | 120/200/300 µm, 80 µm |
