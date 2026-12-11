@@ -87,7 +87,7 @@ Not in git:
     leave it (Cancel). The assembly trays stay ON.
   - an o-ring clock starts at the home, in its own window ("4:30 until release o-ring") and on
     the status line: protomodule 5 min, module 20 min (`assembly.ORING_HOLD_MIN`). Closing the
-    window means the operator times it; the vacuum is not touched. Then "Release the o-ring vacuum?" asks; only OK turns
+    window means the operator times it; the vacuum is not touched. Then "Release the o-ring(s)?" asks; only Release turns
     the placed positions' o-ring lines off. The clock is part of the assembly: ABORT, or the next
     run or pick and place step, stops it, and stopping it never touches the vacuum.
 - **Logging.** Every move, valve, question, answer and error goes to `logs/<date>.log`.

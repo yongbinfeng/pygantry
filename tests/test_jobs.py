@@ -707,7 +707,7 @@ def test_oring_clock_asks_then_releases(cfg, monkeypatch, tk_root):
         while g.io.valve_state[ring] and time.time() < end:
             app._oring_check(); app._process_asks(); app._process_ui_calls(); root.update()
             time.sleep(0.02)
-        assert asked == ["Release the o-ring vacuum?"] and not g.io.valve_state[ring] and not app.oring_timers
+        assert asked == ["Release the o-ring?"] and not g.io.valve_state[ring] and not app.oring_timers
         assert t["win"] is None                                          # it became the question
         app._oring_start(dict(info, homed_at=time.time()))
         w = app.oring_timers[0]["win"]
@@ -718,7 +718,7 @@ def test_oring_clock_asks_then_releases(cfg, monkeypatch, tk_root):
         app.abort()
         for _ in range(20):
             app._oring_check(); app._process_asks(); app._process_ui_calls(); root.update()
-        assert asked == ["Release the o-ring vacuum?"] and g.io.valve_state[ring] and not app.oring_timers
+        assert asked == ["Release the o-ring?"] and g.io.valve_state[ring] and not app.oring_timers
     finally:
         app.release_ui()
         root.destroy()

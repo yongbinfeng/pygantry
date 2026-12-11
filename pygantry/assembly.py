@@ -298,15 +298,20 @@ def run_many(g, plans, say=None, ask=None, stop=None, start_z=None, checklist=Tr
         # operator 2026-12-10: after the home, the component trays' hold-down OFF, with the operator's
         # OK (only the component trays: the assembly trays stay ON under the curing parts)
         comp = [pickplace.tray_lines("component", s)[0] for s in sorted({p["selection"]["slot"] for p in plans})]
+        trays = "component trays" if len(comp) > 1 else "component tray"
+        ring_word = "o-rings" if len(placed) > 1 else "o-ring"
         if ask("Assembly done",
-               "%s placed%s; their o-ring lines (%s) hold the PUTs while the glue cures.\n"
-               "pygantry asks to release the o-ring vacuum %d min from now (the clock is on the status line).\n\n"
-               "Turn OFF the component tray vacuum now (%s)? The assembly trays stay ON.\n"
+               "Placed: %s%s.\n"
+               "Their %s (line %s) hold the PUTs while the glue cures; the o-ring clock\n"
+               "window asks to release %s %d min from now.\n\n"
+               "Turn OFF the %s vacuum now?\n  %s\nThe assembly trays stay ON.\n\n"
                "OK: turn it off.  Cancel: leave it on."
                % (", ".join(where(p) for p in placed) or "nothing",
                   "; SKIPPED: " + ", ".join(where(p) for p, r in zip(plans, out) if r["skipped"])
                   if len(placed) < len(plans) else "",
-                  ", ".join(str(p["selection"]["ring_line"]) for p in placed), minutes, ", ".join(comp))):
+                  ring_word, ", ".join(str(p["selection"]["ring_line"]) for p in placed),
+                  "them" if len(placed) > 1 else "it", minutes,
+                  trays, "\n  ".join(comp))):
             for v in comp:
                 g.valve(v, False)
             say("assembly: component tray vacuum OFF (%s), the operator's OK; the assembly trays stay ON"

@@ -126,7 +126,7 @@ The run then goes through these steps. You only act where it asks.
 After the run:
 - The o-ring vacuum keeps holding the PUTs. A clock window counts down from the home
   ("4:30 until release o-ring"): 5 min for a protomodule, 20 min for a module. Close it to
-  time it yourself; the vacuum stays as it is. Then "Release the o-ring vacuum?" asks:
+  time it yourself; the vacuum stays as it is. Then "Release the o-ring(s)?" asks:
   **Release** turns it off, **Cancel** leaves it on. Nothing is turned off without your OK.
 - **ABORT**, or starting the next run or pick and place step, stops the clock. The vacuum stays
   as it is: turn it off yourself on the Vacuum tab when you want.

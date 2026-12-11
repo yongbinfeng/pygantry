@@ -292,7 +292,9 @@ def test_end_turns_component_trays_off_only_on_ok(cfg, fast, quick_glue):
     texts = {}
     r = assembly.run_many(g, plans, ask=lambda t, x: texts.setdefault(t, x) is not None and t != "Assembly done",
                           glue=False, checklist=False)
-    assert "component tray vacuum now (%s)" % comp in texts["Assembly done"] and "20 min" in texts["Assembly done"]
+    done = texts["Assembly done"]
+    assert "Turn OFF the component tray vacuum now?\n  %s\n" % comp in done and "20 min" in done
+    assert "Their o-rings (line 1, 2) hold the PUTs" in done
     assert g.io.valve_state[comp] and g.io.valve_state[asm]                 # Cancel: left ON
     assert all(g.io.valve_state[v] for v in rings)
     assert r["oring"]["valves"] == rings and r["oring"]["minutes"] == 20

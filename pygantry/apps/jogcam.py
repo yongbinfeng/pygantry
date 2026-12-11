@@ -261,6 +261,11 @@ U_FINE_DEG = 5.0          # U jogs up to this go without a question (5 deg takes
 NL = chr(10)
 
 
+def _orings(t):
+    """"o-ring" or "o-rings": as many as the clock's lines (operator 2026-12-10)."""
+    return "o-rings" if len(t.get("valves") or ()) > 1 else "o-ring"
+
+
 def _mmss(seconds):
     """m:ss (h:mm:ss from an hour) for the status line."""
     t = int(max(0.0, seconds))
@@ -2020,9 +2025,10 @@ class JogCamApp:
                 anchor="w", padx=14, pady=(12, 4))
             t["lbl"] = ttk.Label(top, font=("Segoe UI", 20, "bold"))
             t["lbl"].pack(anchor="w", padx=14)
-            ttk.Label(top, text="%s, %g min from the home (%s). Then pygantry asks to release the o-ring vacuum."
-                      % (t.get("type", ""), t["minutes"], ", ".join(t["valves"])), style="Help.TLabel").pack(
-                anchor="w", padx=14, pady=(4, 0))
+            ttk.Label(top, text="%s: %g min from the home. Then pygantry asks to release the %s\n"
+                               "(%s). Close this window to time it yourself: the vacuum is not touched."
+                      % (t.get("type", ""), t["minutes"], _orings(t), ", ".join(t["valves"])), style="Help.TLabel",
+                      justify="left").pack(anchor="w", padx=14, pady=(4, 0))
             row = ttk.Frame(top)
             row.pack(fill="x", padx=14, pady=12)
             close = lambda: self._oring_stop("window closed: the operator times it")
@@ -2037,7 +2043,7 @@ class JogCamApp:
     def _oring_paint(self, t):
         if t.get("lbl") is not None:
             try:
-                text = "%s until release o-ring" % _mmss(max(0.0, t["due"] - time.time()))
+                text = "%s until release %s" % (_mmss(max(0.0, t["due"] - time.time())), _orings(t))
                 if t["lbl"].cget("text") != text:
                     t["lbl"].configure(text=text)
             except tk.TclError:
@@ -2063,7 +2069,7 @@ class JogCamApp:
     def _oring_text(self):
         now, out = time.time(), []
         for t in self.oring_timers:
-            out.append("o-ring %s: %s" % (t["where"], "release? (asked)" if t["asked"] else
+            out.append("%s %s: %s" % (_orings(t), t["where"], "release? (asked)" if t["asked"] else
                                           "release in %s" % _mmss(max(0.0, t["due"] - now))))
         return "   ".join(out)
 
@@ -2079,11 +2085,11 @@ class JogCamApp:
 
     def _oring_ask(self, t):
         ok = self._ask_from_worker(
-            "Release the o-ring vacuum?",
-            "%g min since the home after the %s assembly of %s.\n\n"
-            "Turn the o-ring vacuum OFF now (%s)? It stops holding the PUTs down on the parts.\n"
-            "OK: turn it off.  Cancel: leave it on."
-            % (t["minutes"], t.get("type", ""), t["where"], ", ".join(t["valves"])), ok_text="Release")
+            "Release the %s?" % _orings(t),
+            "%g min since the home after the %s assembly\nof %s.\n\n"
+            "Turn the vacuum on the %s OFF now?\n  %s\nIt stops holding the PUTs down on the parts.\n\n"
+            "Release: turn it off.  Cancel: leave it on."
+            % (t["minutes"], t.get("type", ""), t["where"], _orings(t), "\n  ".join(t["valves"])), ok_text="Release")
 
         def done():
             if t in self.oring_timers:
