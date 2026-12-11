@@ -20,6 +20,7 @@ import json
 import math
 import os
 import queue
+import textwrap
 import threading
 import time
 import tkinter as tk
@@ -69,11 +70,28 @@ def ask_move(parent, title, text, ok_text="Move", on_done=None, opened=None):
         opened(top)
     ttk.Label(top, text=title, font=("Segoe UI", 13, "bold")).pack(anchor="w", padx=14, pady=(12, 6))
     lines = text.splitlines() or [""]
-    t = tk.Text(top, font=("Consolas", 12), wrap="none", relief="flat", borderwidth=0,
-                width=min(max(len(s) for s in lines) + 2, 130), height=min(len(lines), 30))
+    widest, tall = max(len(s) for s in lines) + 2, len(lines)
+    # the buttons are packed before the text, so they stay on screen however long the text is;
+    # a long text scrolls (operator 2026-12-11: the DB push question ran off the screen)
+    row = ttk.Frame(top)
+    row.pack(side="bottom", fill="x", padx=14, pady=12)
+    box = ttk.Frame(top)
+    box.pack(fill="both", expand=True, padx=14)
+    t = tk.Text(box, font=("Consolas", 12), wrap="none", relief="flat", borderwidth=0,
+                width=min(widest, 130), height=min(tall, 30))
     t.insert("1.0", text)
     t.configure(state="disabled")
-    t.pack(fill="both", expand=True, padx=14)
+    t.grid(row=0, column=0, sticky="nsew")
+    box.rowconfigure(0, weight=1)
+    box.columnconfigure(0, weight=1)
+    if tall > 30:
+        sy = ttk.Scrollbar(box, orient="vertical", command=t.yview)
+        sy.grid(row=0, column=1, sticky="ns")
+        t.configure(yscrollcommand=sy.set)
+    if widest > 130:
+        sx = ttk.Scrollbar(box, orient="horizontal", command=t.xview)
+        sx.grid(row=1, column=0, sticky="ew")
+        t.configure(xscrollcommand=sx.set)
     answer = {"move": False}
 
     def done(move):
@@ -81,8 +99,6 @@ def ask_move(parent, title, text, ok_text="Move", on_done=None, opened=None):
         top.destroy()
         if on_done is not None:
             on_done(move)
-    row = ttk.Frame(top)
-    row.pack(fill="x", padx=14, pady=12)
     cancel = ttk.Button(row, text="Cancel  (Esc)", command=lambda: done(False))
     cancel.pack(side="right")
     ttk.Button(row, text=ok_text, command=lambda: done(True)).pack(side="right", padx=10)
@@ -5259,11 +5275,14 @@ class JogCamApp:
             notes = ["!! " + w for w in warns.get(k, [])] + ["database: " + x for x in fnd]
             ask = ask or bool(warns.get(k)) or any(x.startswith("Some ") for x in fnd)
             notes_all += ["slot %d pos %d: %s" % (k[0], k[1], n) for n in notes]
-            blocks.append("--- slot %d pos %d ---" % k + NL + NL.join(notes + [dbrecord.describe(rec)]))
+            wrapped = [textwrap.fill(n, 110, subsequent_indent="   ") for n in notes]   # read in full
+            blocks.append("--- slot %d pos %d ---" % k + NL + NL.join(wrapped + [dbrecord.describe(rec)]))
         self.db_info.configure(text=NL.join(notes_all))
-        q = ("OK = continue with current parts and write these rows; Cancel = rectify parts." if ask
+        q = ("Push = continue with current parts and write these rows; Cancel = rectify parts." if ask
              else "Write these rows to the parts database (%d records)?" % len(real))
-        if not messagebox.askokcancel("Push to the database", q + NL + NL + (NL + NL).join(blocks), default="cancel"):
+        # ask_move, not a message box: four records ran off the screen with no way to the buttons
+        # (operator 2026-12-11); ask_move scrolls, keeps its buttons in view and focuses Cancel
+        if not ask_move(self.root, "Push to the database", q + NL + NL + (NL + NL).join(blocks), ok_text="Push"):
             self.say("DB record: not sent")
             return
         for _, rec in real:

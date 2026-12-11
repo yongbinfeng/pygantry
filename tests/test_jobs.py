@@ -722,3 +722,35 @@ def test_oring_clock_asks_then_releases(cfg, monkeypatch, tk_root):
     finally:
         app.release_ui()
         root.destroy()
+
+
+def test_long_question_scrolls_and_keeps_its_buttons(tk_root):
+    """Operator 2026-12-11: the DB push question for 4 records ran off the screen, with no way to
+    its buttons. ask_move scrolls a long text and keeps Push / Cancel in view."""
+    import tkinter as tk
+    from tkinter import ttk
+    from pygantry.apps import jogcam
+    got = []
+    text = "\n".join("line %d %s" % (i, "x" * (200 if i == 3 else 10)) for i in range(170))
+    jogcam.ask_move(tk_root, "Push to the database", text, ok_text="Push", on_done=got.append)
+    top = [w for w in tk_root.winfo_children() if isinstance(w, tk.Toplevel)
+           and w.title() == "Push to the database"][-1]
+    try:
+        top.update()
+
+        def all_of(w):
+            for c in w.winfo_children():
+                yield c
+                yield from all_of(c)
+        widgets = list(all_of(top))
+        bars = [w for w in widgets if isinstance(w, ttk.Scrollbar)]
+        assert {str(b.cget("orient")) for b in bars} == {"vertical", "horizontal"}
+        push = [w for w in widgets if isinstance(w, ttk.Button) and w.cget("text") == "Push"][0]
+        # the buttons' row is packed before the text (so it keeps its room), and the window fits
+        assert top.pack_slaves()[1] is push.master
+        assert top.winfo_reqheight() < top.winfo_screenheight()
+        push.invoke()
+        assert got == [True]
+    finally:
+        if top.winfo_exists():
+            top.destroy()
