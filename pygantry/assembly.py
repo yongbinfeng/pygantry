@@ -28,8 +28,11 @@ Differences from LabVIEW:
   - everything (glue path, PUT, part, place) is computed and checked before anything moves:
     a wrong input stops the run before the glue goes on;
   - no park at X 625 Y 300: Z up, then home (operator 2026-11-21);
-  - nothing is released at the end: the tray's o-ring vacuum keeps holding the PUT (as after
-    the Pick & place tab's Place); the operator moves it to the external pump if needed;
+  - at the end (operator 2026-12-10), after the home: "Assembly done" asks to turn the component
+    trays' hold-down OFF (OK) or leave it (Cancel); the assembly trays stay ON. The o-ring vacuum
+    keeps holding the PUTs; the GUI asks to release it ORING_HOLD_MIN after the home
+    (protomodule 5 min, module 20 min), and releases it only on OK; ABORT or the next run stops
+    the clock without touching the vacuum;
   - the operator can stop between steps; a stop after the glue says so.
 
 There is no run without the dispenser (operator 2026-11-14): a dummy assembly is the same run
@@ -171,7 +174,8 @@ def run_many(g, plans, say=None, ask=None, stop=None, start_z=None, checklist=Tr
     "pick and place" starts (the GUI shows its tab). after_glue(plans): after Remove syringe, before
     any pick and place (the GUI's webcam pictures of the glue, 2026-12-06); its errors never stop
     the run, except ABORT.
-    Returns {"positions": [{"slot", "pos", "contact", "glue_to_place_s", "skipped"}]}."""
+    Returns {"positions": [{"slot", "pos", "contact", "glue_to_place_s", "skipped"}],
+    "oring": {"valves", "minutes", "homed_at", "where", "type"}} (the GUI's o-ring clock, 2026-12-10)."""
     say = say or (lambda t: None)
     stop = stop or (lambda: False)
     stage = stage or (lambda what, p=None: None)
@@ -287,15 +291,41 @@ def run_many(g, plans, say=None, ask=None, stop=None, start_z=None, checklist=Tr
                 g.pp_positions[k] = "stopped"
         raise
     finish(g, say=say)
+    homed_at = time.time()
+    placed = [p for p, r in zip(plans, out) if not r["skipped"]]
+    minutes = oring_minutes(p0["type"])
     if ask is not None and not g.dry_run:
-        placed = [p for p, r in zip(plans, out) if not r["skipped"]]
-        ask("Assembly done", "%s placed%s; their o-ring lines (%s) hold the PUTs while the glue cures.\n"
-                             "Transfer the PUT vacuum to the external pump if needed."
-            % (", ".join(where(p) for p in placed) or "nothing",
-               "; SKIPPED: " + ", ".join(where(p) for p, r in zip(plans, out) if r["skipped"])
-               if len(placed) < len(plans) else "",
-               ", ".join(str(p["selection"]["ring_line"]) for p in placed)))
-    return {"positions": out}
+        # operator 2026-12-10: after the home, the component trays' hold-down OFF, with the operator's
+        # OK (only the component trays: the assembly trays stay ON under the curing parts)
+        comp = [pickplace.tray_lines("component", s)[0] for s in sorted({p["selection"]["slot"] for p in plans})]
+        if ask("Assembly done",
+               "%s placed%s; their o-ring lines (%s) hold the PUTs while the glue cures.\n"
+               "pygantry asks to release the o-ring vacuum %d min from now (the clock is on the status line).\n\n"
+               "Turn OFF the component tray vacuum now (%s)? The assembly trays stay ON.\n"
+               "OK: turn it off.  Cancel: leave it on."
+               % (", ".join(where(p) for p in placed) or "nothing",
+                  "; SKIPPED: " + ", ".join(where(p) for p, r in zip(plans, out) if r["skipped"])
+                  if len(placed) < len(plans) else "",
+                  ", ".join(str(p["selection"]["ring_line"]) for p in placed), minutes, ", ".join(comp))):
+            for v in comp:
+                g.valve(v, False)
+            say("assembly: component tray vacuum OFF (%s), the operator's OK; the assembly trays stay ON"
+                % ", ".join(comp))
+        else:
+            say("assembly: component tray vacuum left ON (the operator)")
+    rings = [pickplace.region_lines(g.cfg, 1, p["selection"]["ring_line"])[0] for p in placed]
+    return {"positions": out,
+            "oring": {"valves": rings, "minutes": minutes, "homed_at": homed_at,
+                      "where": ", ".join(where(p) for p in placed), "type": p0["type"]}}
+
+
+# How long the o-ring vacuum holds the PUTs after the home before pygantry asks to release it
+# (operator 2026-12-10: "for protomodule, 5 mins; for module, 20 mins"; the operator confirms).
+ORING_HOLD_MIN = {"Protomodule LD Full": 5, "Module LD Full": 20}
+
+
+def oring_minutes(typ):
+    return ORING_HOLD_MIN.get(typ, 20 if "proto" not in str(typ).lower() else 5)
 
 
 def _slot_pos(p):

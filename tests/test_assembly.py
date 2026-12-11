@@ -1,5 +1,6 @@
 """One assembly (glue, then pick and place) on the simulator, with one tray measurement."""
 import math
+import time
 
 import pytest
 
@@ -275,6 +276,31 @@ def test_pick_and_place_all_without_glue(cfg, fast, quick_glue):
         ring, _ = pp.region_lines(cfg, 1, p["selection"]["ring_line"])
         assert g.io.valve_state[ring]
     assert all(st.homed for st in g.status().values())
+
+
+def test_end_turns_component_trays_off_only_on_ok(cfg, fast, quick_glue):
+    """Operator 2026-12-10: after the home, "Assembly done" asks to turn the component trays' hold-down
+    OFF (OK) or leave it (Cancel); the assembly trays and the o-rings stay ON either way. The run returns
+    the o-ring clock: its lines and minutes (module 20, protomodule 5)."""
+    g, w = _sim(cfg)
+    plans = [assembly.plan(TRAY3, HB, "Module LD Full", 1, 1, 0.3),
+             assembly.plan(TRAY3, HB2, "Module LD Full", 1, 2, 0.3)]
+    physics_many(g, w, plans)
+    comp, _ = pp.tray_lines("component", 1)
+    asm, _ = pp.tray_lines("assembly", 1)
+    rings = [pp.region_lines(cfg, 1, p["selection"]["ring_line"])[0] for p in plans]
+    texts = {}
+    r = assembly.run_many(g, plans, ask=lambda t, x: texts.setdefault(t, x) is not None and t != "Assembly done",
+                          glue=False, checklist=False)
+    assert "component tray vacuum now (%s)" % comp in texts["Assembly done"] and "20 min" in texts["Assembly done"]
+    assert g.io.valve_state[comp] and g.io.valve_state[asm]                 # Cancel: left ON
+    assert all(g.io.valve_state[v] for v in rings)
+    assert r["oring"]["valves"] == rings and r["oring"]["minutes"] == 20
+    assert r["oring"]["homed_at"] == pytest.approx(time.time(), abs=60)
+    r = assembly.run_many(g, plans, ask=lambda t, x: True, glue=False, checklist=False)
+    assert not g.io.valve_state[comp] and g.io.valve_state[asm]             # OK: the component tray only
+    assert all(g.io.valve_state[v] for v in rings)                          # the o-rings hold the PUTs
+    assert (assembly.oring_minutes("Protomodule LD Full"), assembly.oring_minutes("Module LD Full")) == (5, 20)
 
 
 def test_failed_position_can_be_skipped(cfg, fast, quick_glue, monkeypatch):

@@ -563,6 +563,21 @@ def tray_bias(key, path=None):
     return _median([a[0] for a in s]), _median([a[1] for a in s]), len(s)
 
 
+def tray_bias_from_others(key, path=None):
+    """(dx, dy, trays) for a tray mark with too few samples of its own: the median of the other trays'
+    corrections of the same mark (TF or BF). Operator 2026-12-10: tray 1, new to the webcam, started
+    uncorrected and the microscope missed TF and BF in 3 runs (webcam off by (-0.2, +0.77) mm); the
+    other trays' marks had the same Y error (the webcam's drift since its 12-03 calibration), so a
+    new tray starts from theirs. (0, 0, 0) when no other tray has enough."""
+    mark = key.split()[-1]
+    d = load_tray_bias(path)
+    got = [tray_bias(k, path) for k in d if k != key and k.split()[-1] == mark]
+    got = [(a, b) for a, b, n in got if n >= TRAY_BIAS_MIN]
+    if not got:
+        return 0.0, 0.0, 0
+    return _median([a for a, b in got]), _median([b for a, b in got]), len(got)
+
+
 def add_tray_bias(key, dx, dy, path=None):
     """Keep one sample (record - raw webcam guess) for a tray mark; False when it is too far off to be
     the webcam's error."""

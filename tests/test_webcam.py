@@ -128,6 +128,22 @@ def test_tray_marks_learn_the_webcams_usual_error(tmp_path):
     assert old and os.path.exists(old) and webcam.tray_bias(k, path) == (0.0, 0.0, 0)
 
 
+def test_new_tray_borrows_the_other_trays_error(tmp_path):
+    """Operator 2026-12-10: tray 1, new to the webcam, missed TF and BF in its first 3 runs. A mark with
+    fewer than 3 samples of its own takes the median of the other trays' corrections of the same mark
+    (TF from TFs, BF from BFs); trays still below 3 samples don't count."""
+    path = str(tmp_path / "bias.json")
+    assert webcam.tray_bias_from_others("tray 1 TF", path) == (0.0, 0.0, 0)
+    for _ in range(3):
+        webcam.add_tray_bias("tray 2 TF", -0.05, -0.27, path)
+        webcam.add_tray_bias("tray 3 TF", -0.11, -0.74, path)
+        webcam.add_tray_bias("tray 3 BF", 0.5, 0.5, path)            # the other mark: not used
+    webcam.add_tray_bias("tray 4 TF", 1.0, 1.0, path)                 # one sample: not used
+    webcam.add_tray_bias("tray 1 TF", 0.2, -0.77, path)               # its own: one, not enough
+    bx, by, n = webcam.tray_bias_from_others("tray 1 TF", path)
+    assert (round(bx, 3), round(by, 3), n) == (-0.08, -0.505, 2)
+
+
 def test_new_mount_sets_aside_what_the_webcam_learned(tmp_path):
     """After a webcam calibration (a new mount) the part types' learned webcam corrections (the
     hexaboard's centre offset, the silicon's corner offsets, the outline bias) are set aside, kept,

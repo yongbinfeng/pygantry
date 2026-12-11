@@ -216,7 +216,8 @@ def leaking_lines(g, exclude=()):
 
 def hold_trays(g, slot, say=None):
     """Both trays of a table slot held down (assembly tray, component tray): ON and sealed before
-    anything moves, and never turned off by pygantry (only All valves OFF does)."""
+    anything moves. Turned off only by All valves OFF, or the component tray at the end of an
+    assembly with the operator's OK (assembly.run_many, 2026-12-10)."""
     say = say or (lambda t: None)
     for tray in ("assembly", "component"):
         v, s = tray_lines(tray, slot)

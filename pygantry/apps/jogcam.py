@@ -310,6 +310,7 @@ class JogCamApp:
         self.wc_frame, self.wc_visible, self.wc_shown = None, False, None
         self.wc_cal = webcam.load_calibration()
         self.questions = {}                    # id -> the worker's open question (GET /status, answer job)
+        self.oring_timers = []                 # the o-ring clocks after an assembly (_oring_start, 2026-12-10)
         # the status line (operator 2026-12-04: "a status bar saying the current step ... so that we can
         # know where it is and why it gets stuck"; "we should log them"): the running job, its latest
         # message, since when; set by the worker (_run_step, say), shown by _show_step
@@ -1968,6 +1969,7 @@ class JogCamApp:
             self._update_status()
             self._show_step()
             self._show_glue_clock()
+            self._oring_check()
             self._show_glue_positions()
             self._blink_pages()
             if self.frame is not None:
@@ -1993,6 +1995,119 @@ class JogCamApp:
             for lbl in (getattr(self, "disp_clock", None),):
                 if lbl is not None:
                     lbl.configure(text=text)
+
+    # ------------------------------------------------------------------ the o-ring clock
+    # Operator 2026-12-10: after an assembly and the home, a clock (protomodule 5 min, module 20 min,
+    # assembly.ORING_HOLD_MIN) on the status line; then a window asks to turn the o-ring vacuum off
+    # (it holds the PUTs pressing on the parts). Released only on OK; Cancel leaves it ON. The clock is
+    # part of the assembly: ABORT, or the next run or pick and place step, stops it; stopping it never
+    # touches the vacuum (the operator decides).
+    def _oring_start(self, info):
+        """UI thread: start the o-ring clock of an assembly that ended with the home."""
+        self._oring_stop("a new clock")
+        if not info or not info.get("valves"):
+            return
+        t = dict(info, due=float(info["homed_at"]) + 60.0 * float(info["minutes"]), asked=False, cancelled=False)
+        self.oring_timers.append(t)
+        self.g.log.info("o-ring clock: %s (%s): the release asked %g min after the home, at %s", t["where"],
+                        ", ".join(t["valves"]), t["minutes"], time.strftime("%H:%M:%S", time.localtime(t["due"])))
+        # its window (operator 2026-12-10): the countdown; closing it = the operator times it themselves
+        try:
+            top = tk.Toplevel(self.root)
+            top.title("O-ring clock")
+            top.transient(self.root)
+            ttk.Label(top, text="O-ring clock: %s" % t["where"], font=("Segoe UI", 12, "bold")).pack(
+                anchor="w", padx=14, pady=(12, 4))
+            t["lbl"] = ttk.Label(top, font=("Segoe UI", 20, "bold"))
+            t["lbl"].pack(anchor="w", padx=14)
+            ttk.Label(top, text="%s, %g min from the home (%s). Then pygantry asks to release the o-ring vacuum."
+                      % (t.get("type", ""), t["minutes"], ", ".join(t["valves"])), style="Help.TLabel").pack(
+                anchor="w", padx=14, pady=(4, 0))
+            row = ttk.Frame(top)
+            row.pack(fill="x", padx=14, pady=12)
+            close = lambda: self._oring_stop("window closed: the operator times it")
+            ttk.Button(row, text="Close: I'll time it myself", command=close).pack(side="right")
+            top.protocol("WM_DELETE_WINDOW", close)
+            t["win"] = top
+            self._oring_paint(t)
+            _place_right(self.root, top)
+        except tk.TclError as e:
+            self.say("o-ring clock window: %s (the clock is on the status line)" % e)
+
+    def _oring_paint(self, t):
+        if t.get("lbl") is not None:
+            try:
+                text = "%s until release o-ring" % _mmss(max(0.0, t["due"] - time.time()))
+                if t["lbl"].cget("text") != text:
+                    t["lbl"].configure(text=text)
+            except tk.TclError:
+                pass
+
+    def _oring_close_window(self, t):
+        w, t["win"], t["lbl"] = t.get("win"), None, None
+        if w is not None:
+            try:
+                w.destroy()
+            except tk.TclError:
+                pass
+
+    def _oring_stop(self, why):
+        """UI thread: stop the o-ring clock (the vacuum is not touched)."""
+        for t in list(self.oring_timers):
+            t["cancelled"] = True
+            self.oring_timers.remove(t)
+            self._oring_close_window(t)
+            self.g.log.info("o-ring clock of %s stopped: %s; the o-ring vacuum is not touched", t["where"], why)
+            self.say("o-ring clock of %s stopped (%s); the o-ring vacuum is not touched" % (t["where"], why))
+
+    def _oring_text(self):
+        now, out = time.time(), []
+        for t in self.oring_timers:
+            out.append("o-ring %s: %s" % (t["where"], "release? (asked)" if t["asked"] else
+                                          "release in %s" % _mmss(max(0.0, t["due"] - now))))
+        return "   ".join(out)
+
+    def _oring_check(self):
+        """UI thread, every tick: a clock that ran out asks once (its own thread waits for the answer)."""
+        now = time.time()
+        for t in self.oring_timers:
+            self._oring_paint(t)
+            if not t["asked"] and now >= t["due"]:
+                t["asked"] = True
+                self._oring_close_window(t)          # the countdown becomes the question
+                threading.Thread(target=self._oring_ask, args=(t,), daemon=True).start()
+
+    def _oring_ask(self, t):
+        ok = self._ask_from_worker(
+            "Release the o-ring vacuum?",
+            "%g min since the home after the %s assembly of %s.\n\n"
+            "Turn the o-ring vacuum OFF now (%s)? It stops holding the PUTs down on the parts.\n"
+            "OK: turn it off.  Cancel: leave it on."
+            % (t["minutes"], t.get("type", ""), t["where"], ", ".join(t["valves"])), ok_text="Release")
+
+        def done():
+            if t in self.oring_timers:
+                self.oring_timers.remove(t)
+            if t["cancelled"]:
+                self.say("o-ring vacuum of %s: not touched (its clock was stopped)" % t["where"])
+                return
+            if not ok:
+                self.g.log.info("o-ring vacuum of %s left ON (the operator)", t["where"])
+                self.say("o-ring vacuum of %s left ON (the operator)" % t["where"])
+                return
+            if not self.g.armed and not self.g.dry_run:
+                self.say("o-ring vacuum NOT released: the gantry is not armed. Turn %s off on the Vacuum tab "
+                         "(Arm first)" % ", ".join(t["valves"]))
+                return
+
+            def run():
+                for v in t["valves"]:
+                    self.g.valve(v, False)
+                self.say("o-ring vacuum OFF (%s), the operator's OK: %s" % (", ".join(t["valves"]), t["where"]))
+                return self._read_valves()
+            if not self.submit("release o-rings %s" % t["where"], run):
+                self.say("o-ring vacuum NOT released (busy): turn %s off on the Vacuum tab" % ", ".join(t["valves"]))
+        self.ui_calls.put(done)
 
     AXIS_BG = "#eef3f8"         # the axes' boxes (operator 2026-12-04: soft, not black)
     AXIS_WARN_BG = "#fff1e0"    # an axis not enabled or not homed (orange border)
@@ -2121,6 +2236,9 @@ class JogCamApp:
         and read_gui ("step")."""
         st = self.step_state
         state, text, on, tj = self._step_now()
+        oring = self._oring_text()
+        if oring:                                  # the o-ring clock (operator 2026-12-10)
+            text = "%s   |   %s" % (text, oring)
         if state != st["state"] and state == "operator":
             self.g.log.info("step: %s", text)       # waiting for the operator: in the log too
         st["state"] = state
@@ -2362,6 +2480,7 @@ class JogCamApp:
         after ABORT let a run go on; operator: "abort should be a full give up"). ABORT while a
         run is paused ends it too, its queued steps dropped. (Pause alone never ends a run.)"""
         self.disp_stop_flag = True
+        self._oring_stop("ABORT")                  # the clock is part of the assembly (2026-12-10)
         try:
             self.g.abort()
             if self.busy:
@@ -2841,6 +2960,12 @@ class JogCamApp:
                 s.guess[n] = list(s.last[n])
                 continue
             bx, by, k = (0.0, 0.0, 0) if self.g.is_simulated else webcam.tray_bias("tray %s %s" % (s.tray, n))
+            if not self.g.is_simulated and not (bx or by):      # a tray new to the webcam (2026-12-10)
+                bx, by, others = webcam.tray_bias_from_others("tray %s %s" % (s.tray, n))
+                if others:
+                    self.say("%s %s: %d run(s) of its own (3 needed): webcam guess corrected by the other "
+                             "trays' %s error (%+.2f, %+.2f) mm, median of %d trays" % (s.label, n, k, n, bx, by, others))
+                k = 0
             s.guess[n] = [found[n]["xy"][0] + bx, found[n]["xy"][1] + by, s.last[n][2]]
             if k and (bx or by):                   # the webcam's usual error on this mark (2026-12-04)
                 self.say("%s %s: webcam guess corrected by its usual error here (%+.2f, %+.2f) mm, median of %d"
@@ -3321,6 +3446,7 @@ class JogCamApp:
         except ValueError:
             self.say("pick&place: a start Z must be a number (or blank for LabVIEW's)")
             return
+        self._oring_stop("a pick and place step started")          # the last assembly is over (2026-12-10)
 
         def run():
             out = []
@@ -3979,6 +4105,7 @@ class JogCamApp:
         names = ", ".join("slot %d pos %d" % (t["slot"], t["pos"]) for t in targets)
 
         ids = self._db_ids()                       # the DB record's names now (the glue pictures' folders)
+        self._oring_stop("a new %s started" % what)               # the last assembly is over (2026-12-10)
 
         def stopped(step):
             self._run_pause(step)                  # Pause: waits here until Resume (2026-12-06)
@@ -4016,6 +4143,7 @@ class JogCamApp:
             r = assembly.run_many(self.g, plans, say=self.say, ask=ask, stop=lambda: self.asm_stop_flag,
                                   start_z=start_z, checklist=checklist, glue=glue, pause=self._run_pause,
                                   stage=self._run_stage, after_glue=pictures if glue else None)
+            self.ui_calls.put(lambda: self._oring_start(r.get("oring")))     # the o-ring clock (2026-12-10)
             end = datetime.datetime.now()
             done = [(p, x) for p, x in zip(plans, r["positions"]) if not x["skipped"]]
             self.asm_last_all = [{"type": typ, "slot": x["slot"], "pos": x["pos"], "tray": p["tray"],

@@ -120,12 +120,16 @@ The run then goes through these steps. You only act where it asks.
 6. **Pick and place** on every position, in the glue's order: pick up the PUT, pick up the part,
    **Check o-ring** (asked for every part), then place it. The o-ring vacuum keeps holding the
    PUT while the glue cures.
-7. **Z up and home**, then "Assembly done".
+7. **Z up and home**, then "Assembly done": **OK** turns the component trays' vacuum off,
+   **Cancel** leaves it on. The assembly trays stay ON.
 
 After the run:
-- Move the PUT vacuum to the external pump if needed.
-- The o-ring vacuum stays ON. Turn it off on the Vacuum tab once the glue has cured.
-  pygantry has no cure timer and never turns vacuum off by itself.
+- The o-ring vacuum keeps holding the PUTs. A clock window counts down from the home
+  ("4:30 until release o-ring"): 5 min for a protomodule, 20 min for a module. Close it to
+  time it yourself; the vacuum stays as it is. Then "Release the o-ring vacuum?" asks:
+  **Release** turns it off, **Cancel** leaves it on. Nothing is turned off without your OK.
+- **ABORT**, or starting the next run or pick and place step, stops the clock. The vacuum stays
+  as it is: turn it off yourself on the Vacuum tab when you want.
 
 If a pick and place fails with nothing on the head, choose **Retry**, **Skip** (its glue stays)
 or **Stop**. If the PUT or the part is still on the head, the run stops: finish that position on

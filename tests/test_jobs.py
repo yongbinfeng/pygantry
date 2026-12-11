@@ -681,3 +681,44 @@ def test_status_line_shows_the_step_and_who_it_waits_for(cfg, monkeypatch, tk_ro
     finally:
         app.release_ui()
         root.destroy()
+
+
+def test_oring_clock_asks_then_releases(cfg, monkeypatch, tk_root):
+    """Operator 2026-12-10: after an assembly's home, the o-ring clock on the status line (protomodule 5 min,
+    module 20 min); when it runs out a window asks, and only OK turns the o-ring vacuum off. The clock is
+    part of the assembly: ABORT (or the next run) stops it, and stopping it never touches the vacuum. Its
+    window counts down ("4:30 until release o-ring") and becomes the question; closing it means the operator
+    times it themselves."""
+    g = _sim_plain(cfg)
+    ring, _ = pp.region_lines(cfg, 1, 1)
+    g.valve(ring, True)
+    app, root, asked = _app(cfg, monkeypatch, tk_root, g)
+    try:
+        info = {"valves": [ring], "minutes": 5, "where": "slot 1 pos 1 (tray 3)", "type": "Protomodule LD Full"}
+        app._oring_start(dict(info, homed_at=time.time() - 200))
+        app._show_step()
+        assert "o-ring slot 1 pos 1 (tray 3): release in 1:" in app.step_lbl.cget("text")
+        app._oring_check()
+        t = app.oring_timers[0]
+        assert not t["asked"] and t["win"].winfo_exists()                # 1 min to go: the countdown window
+        assert t["lbl"].cget("text").startswith("1:") and t["lbl"].cget("text").endswith("until release o-ring")
+        app.oring_timers[0]["due"] = time.time() - 1
+        end = time.time() + 10
+        while g.io.valve_state[ring] and time.time() < end:
+            app._oring_check(); app._process_asks(); app._process_ui_calls(); root.update()
+            time.sleep(0.02)
+        assert asked == ["Release the o-ring vacuum?"] and not g.io.valve_state[ring] and not app.oring_timers
+        assert t["win"] is None                                          # it became the question
+        app._oring_start(dict(info, homed_at=time.time()))
+        w = app.oring_timers[0]["win"]
+        app._oring_stop("window closed: the operator times it")         # Close: the operator's own clock
+        assert not app.oring_timers and not w.winfo_exists() and not g.io.valve_state[ring]
+        g.valve(ring, True)
+        app._oring_start(dict(info, homed_at=time.time() - 400))         # due: but ABORT first
+        app.abort()
+        for _ in range(20):
+            app._oring_check(); app._process_asks(); app._process_ui_calls(); root.update()
+        assert asked == ["Release the o-ring vacuum?"] and g.io.valve_state[ring] and not app.oring_timers
+    finally:
+        app.release_ui()
+        root.destroy()

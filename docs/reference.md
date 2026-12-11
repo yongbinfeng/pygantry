@@ -82,7 +82,14 @@ Not in git:
   interface below), until the operator does anything. Pause takes over from an agent. The glue
   keeps curing while paused.
 - **Vacuum is never turned off automatically.** Closing the GUI with a valve ON asks: all off,
-  leave them ON, or stay open.
+  leave them ON, or stay open. At the end of an assembly (operator 2026-12-10):
+  - after the home, "Assembly done" asks to turn the component trays' hold-down OFF (OK) or
+    leave it (Cancel). The assembly trays stay ON.
+  - an o-ring clock starts at the home, in its own window ("4:30 until release o-ring") and on
+    the status line: protomodule 5 min, module 20 min (`assembly.ORING_HOLD_MIN`). Closing the
+    window means the operator times it; the vacuum is not touched. Then "Release the o-ring vacuum?" asks; only OK turns
+    the placed positions' o-ring lines off. The clock is part of the assembly: ABORT, or the next
+    run or pick and place step, stops it, and stopping it never touches the vacuum.
 - **Logging.** Every move, valve, question, answer and error goes to `logs/<date>.log`.
 
 ## Measuring
@@ -91,7 +98,15 @@ Not in git:
 - TF and BF are found again in every run, since the tray is reseated.
 - The webcam finds each mark's chip first: the point is the crossing of the thin L lines beside
   the chip's thick L. Each mark's usual webcam error is learned from the microscope
-  (`out/webcam_tray_bias.json`).
+  (`out/webcam_tray_bias.json`): the median of its newest 8 runs, from its 3rd run on. Before
+  that, a tray takes the other trays' median for the same mark (2026-12-10: tray 1, new to the
+  webcam, missed TF and BF in its first 3 runs, 0.77 mm off in Y).
+  - The microscope picture is 1.15 x 0.86 mm (2592 x 1944 px at 0.44 µm/px). A tray circle
+    (~0.1 mm) is found in the first picture if the guess is within about ±0.52 mm in X and
+    ±0.38 mm in Y.
+  - 2026-12-10: the webcam's error has drifted since its 12-03 calibration, about -0.3 mm more
+    in Y on the tray marks and the hexaboard dots alike. The learned corrections absorb it; a
+    webcam recalibration would remove it at the source.
 - The microscope then aligns (Focus, Detect, Center) and looks around in rings when the mark
   isn't in view. Record needs the mark within 10 µm of the crosshair.
 - **Finish & save** checks TF-BF against the OGP distance (0.2 mm). It then runs TTU's
@@ -126,6 +141,8 @@ Component tray 1 is TTU's folder `0`, tray 2 is folder `1`.
     FD was 1.1 mm from its predicted Z.
   - Each fiducial starts at the exposure that last found it (`out/good_camera.json`), then the
     fallbacks in `machine.json`: silicon 5 ms, trays 15 ms, hexaboard 50 ms at gain 2.
+  - Trays try 15, 30, 8 and 5 ms. 50 and 100 ms at gain 2 were dropped on 2026-12-10: in
+    every log since 11-12 they never found a tray circle (46 tries each), while 15 and 30 ms did.
 - **Checks:** the 4 sides and 2 diagonals must be within 0.2 mm of nominal, then TTU's
   `Calculate Component Center.py` runs unchanged. A silicon then gets:
   - the centre check, the triangle's "Y" at the crosshair (automatic, or by eye);

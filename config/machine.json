@@ -48,8 +48,7 @@
     "default": {"exposure_us": 15000, "gain": 1.0},
     "features": {
       "Assembly Tray Circle": {"exposure_us": 15000,
-                               "fallback": [{"exposure_us": 30000, "gain": 1.0}, {"exposure_us": 50000, "gain": 2.0},
-                                            {"exposure_us": 100000, "gain": 2.0}, {"exposure_us": 8000, "gain": 1.0},
+                               "fallback": [{"exposure_us": 30000, "gain": 1.0}, {"exposure_us": 8000, "gain": 1.0},
                                             {"exposure_us": 5000, "gain": 1.0}]},
       "LD Sensor Fiducial": {"exposure_us": 5000, "fallback": [{"exposure_us": 15000, "gain": 1.0}]},
       "Hexaboard FD": {"exposure_us": 50000, "gain": 2.0,
