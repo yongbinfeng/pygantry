@@ -74,6 +74,21 @@ def test_check_errors_warnings_and_dummy():
     assert "no operator" in errors and "no PUT ID" in errors and any("is not a name" in e for e in errors)
 
 
+def test_module_record_with_the_protomodule_runs_names_is_refused():
+    """Operator 2026-12-11: the module form kept the protomodule run's names (a P name and the
+    baseplate ID). Each is an error, so Push sends nothing."""
+    mod = dict(ass_tray_id="11", comp_tray_id="31", put_id="51")
+    errors, _ = R.check(_module(stack_name="320PLF3WDTT0155", base_layer_id="320BAFLWIH03151", **mod))
+    assert any("is a protomodule name" in e and "320MLF3WDTT0155" in e for e in errors)
+    assert any("not a protomodule name" in e and "baseplate" in e for e in errors)
+    errors, _ = R.check(_module(base_layer_id="320PLF3WDTT0156", **mod))           # another protomodule
+    assert any("does not match its protomodule" in e and "320MLF3WDTT0156" in e for e in errors)
+    errors, _ = R.check(_proto(stack_name="320MLF3WDTT0155", **LV_IDS))
+    assert any("is a module name" in e for e in errors)
+    with pytest.raises(R.RecordError):
+        R.push(_module(stack_name="320PLF3WDTT0155", base_layer_id="320BAFLWIH03151", **mod), conn=FakeConn())
+
+
 def test_labview_part_checks():
     """Check valid stack ID.vi: the name, the baseplate and sensor (protomodule), the hexaboard
     and the ROC letters (module), tray and PUT first digits; word for word."""

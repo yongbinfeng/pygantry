@@ -452,6 +452,24 @@ def _keep_picture(img, what, head):
         pass
 
 
+def keep_outline_pictures(label, heads, imgs):
+    """The pictures the outline fit used, kept in out/images/webcam/<stamp>_outline_<label>/ as
+    <name>_X.._Y...jpg (operator 2026-12-12: comp tray 1 pos 2's hexaboard on 12-11 was fitted
+    turned the wrong way and only the missed dot's picture was left to look at). The folder, or None."""
+    try:
+        import cv2
+        slug = "".join(ch if ch.isalnum() else "_" for ch in str(label)).strip("_")
+        folder = os.path.join(webcam.IMG_DIR, "%s_outline_%s" % (datetime.datetime.now().strftime("%Y%m%d_%H%M%S"),
+                                                                 slug))
+        os.makedirs(folder, exist_ok=True)
+        for n, img in imgs.items():
+            h = heads.get(n, (0.0, 0.0))
+            cv2.imwrite(os.path.join(folder, "%s_X%.3f_Y%.3f.jpg" % (n, h[0], h[1])), img)
+        return folder
+    except Exception:                                 # noqa: BLE001 - only for looking at later
+        return None
+
+
 def center_on(g, cam, cal, xy, z, say=None, xlim=None, corr=(0.0, 0.0), take=None, head_z=0.0):
     """Move the head until the dot of the point near xy (machine Z z) is at the picture's centre;
     returns {"xy" (corrected), "raw" (head + centre offset, uncorrected), "head", "moves", "px",
@@ -489,7 +507,7 @@ def _center_on(g, cam, cal, xy, z, say, xlim, corr, take, head_z):
             if g is not None:
                 _keep_missed(img, "dot", head)
             return None
-        if g is not None and not getattr(g, "is_simulated", False):
+        if g is not None and webcam.KEEP_DEBUG_PICTURES and not getattr(g, "is_simulated", False):
             _keep_picture(img, "dot_move%d" % k, head)          # every centring picture (2026-12-03)
         err = np.array(d[:2]) - cal.center
         if clipped:                            # out of reach to centre: read it where it is
@@ -821,7 +839,7 @@ def _center_on_corner(g, cam, cal, V, k, z, say, xlim, take, head_z):
             if g is not None:
                 _keep_missed(img, "corner%d" % k, head)
             return None
-        if g is not None and not getattr(g, "is_simulated", False):
+        if g is not None and webcam.KEEP_DEBUG_PICTURES and not getattr(g, "is_simulated", False):
             _keep_picture(img, "corner%d_move%d" % (k, m), head)   # every centring picture (2026-12-03)
         xy = np.asarray(r["xy"], float)
         px = cal.project(head, [xy], z, head_z=head_z)[0]

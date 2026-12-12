@@ -31,6 +31,11 @@ from . import config
 
 CAL_FILE = os.path.join(config.PYGANTRY_DIR, "config", "webcam_calibration.json")
 IMG_DIR = os.path.join(config.PYGANTRY_DIR, "out", "images", "webcam")
+# Operator 2026-12-12: the pictures kept only to investigate the fiducial detection (the list in
+# docs/reference.md, "Debugging aids to remove once stable"): the outline pictures, every centring
+# picture and the tray marks' lowered pictures. False stops them all once the detection is
+# stable; the pictures of a miss (missed_*) are kept either way. Nothing detected depends on it.
+KEEP_DEBUG_PICTURES = True
 DEFAULT = {"index": 0, "width": 1920, "height": 1080,
            "rotate_180": True,   # operator 2026-11-21: as mounted, the picture's X and Y were both reversed
            # fixed exposure (DirectShow units, log2 seconds: -6 = 1/64 s), or None for auto. Comparing
@@ -1193,7 +1198,7 @@ def locate_marks(g, cam, cal, marks, xlim=None, max_shift_mm=10.0, say=None, hea
         zm = zoom(cal, z, head_z) if head_z else 1.0
         pred = cal.project(heads[n], [marks[n][:2]], z, head_z=head_z)[0]
         how = "template"
-        if head_z and not getattr(g, "is_simulated", False):
+        if head_z and KEEP_DEBUG_PICTURES and not getattr(g, "is_simulated", False):
             _keep_tray_picture(img, n, heads[n], head_z)
         hint = hints.get("%s %s" % (key, n)) if key else None
         turned = bool(hint and hint.get("how") == "any angle")

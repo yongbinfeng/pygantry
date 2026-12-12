@@ -209,6 +209,30 @@ def module_name_for(proto_name):
     return p[:3] + "M" + p[4:] if parse_name(p) and p[3] == "P" else ""
 
 
+def name_kind_errors(rec):
+    """A protomodule record needs a P name; a module record an M name on a protomodule (P) ID,
+    the protomodule's own name with P -> M. Operator 2026-12-11: the module form kept the
+    protomodule run's names (P name, baseplate ID), which LabVIEW's checks only warn about."""
+    name, base = _clean(rec.get("stack_name")), _clean(rec.get("base_layer_id"))
+    p = parse_name(name)
+    if p is None:
+        return []
+    if rec.get("ass_type") == "proto":
+        return [] if p["ass_type"] == "proto" else ["protomodule name %s is a module name (320M...): a protomodule "
+                                                    "name is 320P..." % name]
+    errors = []
+    if p["ass_type"] != "module":
+        errors.append("module name %s is a protomodule name (320P...): a module name is 320M..., e.g. %s"
+                      % (name, module_name_for(name)))
+    if not module_name_for(base):
+        errors.append("protomodule ID %s is not a protomodule name (320P..., e.g. %s): a baseplate ID?"
+                      % (base, name[:3] + "P" + name[4:] if p["ass_type"] == "module" else name))
+    elif p["ass_type"] == "module" and module_name_for(base) != name:
+        errors.append("module name %s does not match its protomodule %s: the module is %s"
+                      % (name, base, module_name_for(base)))
+    return errors
+
+
 def is_dummy(rec):
     """LabVIEW: no base or top layer ID is a dummy run, never sent."""
     return not _clean(rec.get("base_layer_id")) or not _clean(rec.get("top_layer_id"))
@@ -236,6 +260,7 @@ def check(rec):
                       % (label(rec, "stack_name"), name))
     if not errors:
         warnings += labview_checks(rec)
+        errors += name_kind_errors(rec)
     for key in ("position", "put_position"):
         if str(rec.get(key)) not in ("1", "2", "3", "4"):
             errors.append("%s must be 1..4" % key.replace("_", " "))

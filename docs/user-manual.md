@@ -188,7 +188,13 @@ open. It never turns vacuum off by itself.
 The **DB record** tab keeps one record per position.
 - The IDs read on the gantry fill in by themselves. Scan the name from the QR label.
 - **Check all** runs LabVIEW's checks, as questions.
-- **Push all** writes to the parts database only after you confirm the rows.
+- **For a module, retype the names:**
+  - the name is the module's (320M…);
+  - the protomodule ID is the protomodule's name (320P…).
+
+  The names from the protomodule run stay in the form, and a module record with them is refused.
+- **Push all** writes to the parts database only after you confirm the rows. Push the
+  protomodules before their modules.
 
 Every record is also saved in `out/db_records/`.
 

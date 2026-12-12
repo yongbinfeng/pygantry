@@ -455,3 +455,55 @@ def test_learned_corrections_per_head_height():
     assert np.allclose(partmodel.corner_corr(m, True, 60.0), (-0.3, 0.05))
     assert np.allclose(partmodel.corner_corr(m, True, 40.0), (0.0, 0.0))
     assert np.allclose(partmodel.corner_corr(m, False), (0.5, 0.5))
+
+
+def test_outline_pictures_are_kept(tmp_path, monkeypatch):
+    """Operator 2026-12-12: every part's outline pictures are kept, one folder per part, each
+    picture named by its fiducial and head position."""
+    import os
+    monkeypatch.setattr(webcam, "IMG_DIR", str(tmp_path))
+    imgs = {"FD1": np.zeros((20, 30, 3), np.uint8), "FD5": np.full((20, 30, 3), 255, np.uint8)}
+    heads = {"FD1": [429.219, 935.375], "FD5": [329.156, 936.259]}
+    folder = partmodel.keep_outline_pictures("component tray 1 pos 2 hexaboard", heads, imgs)
+    assert folder and os.path.dirname(folder) == str(tmp_path)
+    assert folder.endswith("_outline_component_tray_1_pos_2_hexaboard")
+    assert sorted(os.listdir(folder)) == ["FD1_X429.219_Y935.375.jpg", "FD5_X329.156_Y936.259.jpg"]
+
+
+def test_one_switch_stops_the_debug_pictures_but_not_the_misses(tmp_path, monkeypatch):
+    """Operator 2026-12-12: webcam.KEEP_DEBUG_PICTURES stops the pictures kept only to look at
+    (here a centring picture); a miss's picture is kept either way, and the result is the same."""
+    import os
+
+    class Cal:                                   # 0.1 mm per px, the picture's centre at (100, 100)
+        center = np.array([100.0, 100.0])
+        camera = None
+
+        def to_gantry(self, h, px, z, head_z=0.0):
+            return (h[0] + (px[0] - 100.0) * 0.1, h[1] + (px[1] - 100.0) * 0.1)
+
+        def project(self, h, pts, z, head_z=0.0):
+            return [np.array([100.0 + (p[0] - h[0]) * 10.0, 100.0 + (p[1] - h[1]) * 10.0]) for p in pts]
+
+    class G:
+        is_simulated = False
+
+    def dot_at(px):
+        img = np.zeros((200, 200, 3), np.uint8)
+        if px is not None:
+            import cv2
+            cv2.circle(img, (int(px[0]), int(px[1])), 4, (255, 255, 255), -1)
+        return img
+    monkeypatch.setattr(webcam, "IMG_DIR", str(tmp_path))
+    results = {}
+    for keep in (True, False):
+        monkeypatch.setattr(webcam, "KEEP_DEBUG_PICTURES", keep)
+        for f in os.listdir(tmp_path):
+            os.remove(os.path.join(tmp_path, f))
+        r = partmodel.center_on(G(), None, Cal(), (10.0, 20.0), 60.0, take=lambda h: dot_at((100, 100)))
+        results[keep] = r["xy"]
+        kept = os.listdir(tmp_path)
+        assert any("dot_move0" in f for f in kept) == keep
+        assert partmodel.center_on(G(), None, Cal(), (10.0, 20.0), 60.0, take=lambda h: dot_at(None)) is None
+        assert any("missed_dot" in f for f in os.listdir(tmp_path))
+    assert results[True] == results[False]

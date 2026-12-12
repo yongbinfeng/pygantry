@@ -131,6 +131,13 @@ Component tray 1 is TTU's folder `0`, tray 2 is folder `1`.
     read 0.5–0.9 mm outward, onto a shiny band just outside the edge.
   - Two centred corners must be the layout's distance apart within 0.5 mm (silicon 95.69 mm).
   - Corrections are learned from every measured part, per height.
+  - Every part's outline pictures are kept in `out/images/webcam/<time>_outline_<part>/`
+    (operator 2026-12-12; only to look at, the fit is unchanged; on the list of
+    debugging aids to remove once stable, below). There are 4 pictures on
+    component tray 1, and 3 on tray 2: its two −X fiducials and one between them, the head's
+    reach. On 12-11 comp tray 1 pos 2's hexaboard was fitted turned the wrong way (−1.0° instead of
+    +1.1°). FD5 was then 2.1 mm from the guess, outside the dot search (25 px at Z 40), and FD1
+    6.5 mm. The outline pictures weren't kept, so the cause is still open.
 - **Microscope:**
   - The next fiducial is predicted from those recorded (shift, then shift and turn).
   - Focus steps until sharper is worse; hexaboard holes focus on the backlit edge.
@@ -276,7 +283,15 @@ Details:
   - a module's hexaboard ROC against its protomodule's;
   - a part used twice;
   - in the database: the name already used, and each part known, unused or obsolete.
-- **Push all** writes only when the operator confirms the rows; agents can't push.
+- **Wrong kind of name is an error**, not a question (`dbrecord.name_kind_errors`, operator
+  2026-12-11). A protomodule needs a 320P… name. A module needs a 320M… name, on a 320P…
+  protomodule ID, and the module is the protomodule's name with P → M. On 12-11 the module form
+  kept the protomodule run's names (the P name, the baseplate ID). Save still saves but shows the
+  error; Push sends nothing.
+- **Push protomodules before their modules:** a module's push links to its protomodule's row
+  and doesn't create it.
+- **Push all** writes only when the operator confirms the rows; agents can't push. The question
+  window scrolls, with Push and Cancel always in view.
 - Connection: `assembly_data/Database Config/conn.txt` (LabVIEW's file, not in git).
 
 ## Job interface (agents)
@@ -356,6 +371,28 @@ The client prints the GUI's messages and exits 0 only when the job is done.
 - The read-only hardware test runs with `PYGANTRY_HW=1` and LabVIEW closed.
 - Tests send their logs and results to temporary folders (`tests/conftest.py`), never to
   `logs/` or `out/`.
+
+## Debugging aids to remove once stable
+
+These steps only record more for investigating the fiducial detection; none changes what is
+detected or where the gantry goes. Operator 2026-12-12: keep them while the detection is still
+being tuned, and remove them once it is stable. Add to this list whenever something like this is
+added.
+
+- **One switch:** `webcam.KEEP_DEBUG_PICTURES` (True now). False stops all the pictures below,
+  e.g. once a few full runs in a row need no help with a fiducial. Turn it on again after a
+  webcam remount or recalibration, or when misses come back.
+- The code itself can stay; only the switch changes.
+
+| Since | What it keeps | Where (code) | Output |
+|---|---|---|---|
+| 2026-12-12 | the webcam's outline pictures of every part (4 on comp tray 1, 3 on tray 2) | `partmodel.keep_outline_pictures`, called in `jogcam._partmodel_guess` | `out/images/webcam/<time>_outline_<part>/` |
+| 2026-12-03 | every webcam centring picture on a hexaboard FD dot, not only a miss | `partmodel._center_on` (`dot_move<k>`) | `out/images/webcam/` |
+| 2026-12-03 | every webcam centring picture on a silicon corner, not only a miss | `partmodel` corner centring (`corner<k>_move<m>`) | `out/images/webcam/` |
+| 2026-12-03 | the tray marks' lowered webcam pictures | `webcam._keep_tray_picture` | `out/images/webcam/` |
+
+Worth keeping even when stable: the pictures of a miss (`missed_*`, only written when something
+isn't found).
 
 ## History
 

@@ -4574,6 +4574,10 @@ class JogCamApp:
         if not heads:
             raise partmodel.PartModelError("out of the webcam's reach")
         imgs = webcam.take_pictures(self.g, self._webcam(), heads, say=self.say)
+        if webcam.KEEP_DEBUG_PICTURES and not getattr(self.g, "is_simulated", False):   # every part's outline pictures (operator 2026-12-12)
+            kept = partmodel.keep_outline_pictures(s.label, heads, imgs)
+            if kept:
+                self.g.log.info("%s: webcam outline pictures kept in %s", s.label, kept)
         zs = [p[2] for p in prior.values() if len(p) > 2]
         L = partmodel.locate(s.kind, model, prior, [(heads[n], imgs[n]) for n in heads], self.wc_cal,
                              part_z=sum(zs) / len(zs) if zs else None, z_up_sign=getattr(self.g.cfg, "z_up_sign", -1))
@@ -5234,9 +5238,15 @@ class JogCamApp:
         except Exception as e:
             self.db_info.configure(text="save: %s" % e)
             return
-        self.db_info.configure(text="saved " + NL.join(paths))
+        # still saved (the run saves by itself), but a wrong name is shown at once, not at Push
+        # (operator 2026-12-11: the module records kept the protomodule run's names)
+        bad = ["slot %d pos %d: %s" % (k[0], k[1], e) for k, rec in recs if not dbrecord.is_dummy(rec)
+               for e in dbrecord.name_kind_errors(rec)]
+        self.db_info.configure(text=NL.join(["saved " + NL.join(paths)] + ["!! fix before Push: " + b for b in bad]))
         for path in paths:
             self.say("DB record: saved %s" % path)
+        for b in bad:
+            self.say("DB record: !! fix before Push: %s" % b)
 
     def db_push(self):
         """Every position's record: all checked first (one with an error: nothing is sent); dummies
