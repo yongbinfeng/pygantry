@@ -625,8 +625,7 @@ class JogCamApp:
             return rows
 
         # Assembly tray (TF, BF -> centers)
-        tf_ = ttk.Frame(self.tabs, padding=(8, 6))
-        self.tabs.add(tf_, text="Assembly tray")
+        tf_ = self._scroll_tab("Assembly tray")      # every page scrolls (operator 2026-12-12: pages taller than the window)
         # a page per table slot (operator 2026-11-25: as the DB record's per position): the slot's
         # assembly tray from the Run panel; grey when the run uses none of the slot's positions
         # the buttons for every slot on the slots' row, the one tray's next to the tray (operator
@@ -669,8 +668,7 @@ class JogCamApp:
         self.tray_sessions = {}        # tray id -> TraySession: two trays are used side by side
 
         # Component (LD Full sensor or hexaboard, 4 fiducials -> center, CH1, ID)
-        cf = ttk.Frame(self.tabs, padding=(8, 6))
-        self.tabs.add(cf, text="Component")
+        cf = self._scroll_tab("Component")
         # a page per assembly position (operator 2026-11-25: as the DB record's): the run's part
         # (its type), on the slot's component tray, at the position; grey when not in the run.
         # The type / tray / position below stay free for a part outside the run.
@@ -743,8 +741,7 @@ class JogCamApp:
         self._build_run_panel(right, trays)
 
         # Dispense page (Module LD Full): a measured assembly tray + position -> glue lines
-        dp = ttk.Frame(self.tabs, padding=(8, 6))
-        self.tabs.add(dp, text="Dispense")
+        dp = self._scroll_tab("Dispense")       # operator 2026-12-12: the by-hand dispenser was cut off
         row = ttk.Frame(dp); row.pack(fill="x")
         ttk.Label(row, text="the type and the positions: the Run panel above", font=("Segoe UI", 9, "bold")).pack(
             side="left", padx=(0, 10))
@@ -809,8 +806,7 @@ class JogCamApp:
         # Pick & place page (module): PUT from its fixture -> measured component -> assembly tray.
         # At the top, every ticked position in one run, as the Dispense and Assembly tabs (operator
         # 2026-12-04: measure the trays and parts, then PUT, part, place on each; no glue)
-        ppt = ttk.Frame(self.tabs, padding=(8, 6))
-        self.tabs.add(ppt, text="Pick & place")
+        ppt = self._scroll_tab("Pick & place")
         row = ttk.Frame(ppt); row.pack(fill="x")
         ttk.Label(row, text="the type and the positions: the Run panel above", font=("Segoe UI", 9, "bold")).pack(
             side="left", padx=(0, 10))
@@ -867,8 +863,7 @@ class JogCamApp:
             lb = ttk.Label(row, text=text, font=("Segoe UI", 9), width=20 if key == "compression" else 0)
             lb.pack(side="left")              # compression free / PRESSED: the lights beside stay put
             self.pp_lights[key] = (lt, lb, text)
-        self.pp_info = ttk.Label(pp_, font=info_font, justify="left")
-        self.pp_info.pack(anchor="w", pady=(4, 0))
+        self.pp_info = ttk.Label(pp_, font=info_font, justify="left")   # packed under the buttons (2026-12-12)
         # each position's pick and place, as the glue's row (operator 2026-12-06): done, busy, to do, stopped
         self.pp_pos_lbls = self._glue_row(pp_, label="pick & place:")
         row = ttk.Frame(pp_); row.pack(fill="x", pady=(4, 0))
@@ -881,14 +876,14 @@ class JogCamApp:
                    command=lambda: self.comp_vacuum_on("pp")).pack(side="left", padx=(8, 1))
         ttk.Label(pp_, text="Measure the component (Component tab) and the assembly tray first. The tool lowers at "
                             "2 mm/s until the compression sensor trips.", style="Help.TLabel").pack(anchor="w", pady=(4, 0))
+        self.pp_info.pack(anchor="w", pady=(4, 0))     # the plan and warnings under the buttons (operator 2026-12-12)
         self.tabs.bind("<<NotebookTabChanged>>", lambda e: (self._pp_refresh(), self.asm_show(quiet=True),
                                                             self._feature_for_tab()))
         self.pp_comp.bind("<<ComboboxSelected>>", lambda e: self._pp_apply_pairing())
 
         # Assembly page: glue on the base plate, then the component on top, with ONE tray
         # measurement (assembly.py; LabVIEW's Assembly Run.vi). The first page (TAB_ORDER).
-        asm = ttk.Frame(self.tabs, padding=(8, 6))
-        self.tabs.insert(2, asm, text="Assembly")
+        asm = self._scroll_tab("Assembly")      # its place: _order_tabs (TAB_ORDER)
         row = ttk.Frame(asm); row.pack(fill="x")
         ttk.Label(row, text="the type and the positions: the Run panel above", font=("Segoe UI", 9, "bold")).pack(
             side="left", padx=(0, 10))
@@ -903,8 +898,7 @@ class JogCamApp:
         self.asm_clear.pack(side="left", padx=(4, 4))
         ttk.Label(row, text="(0 = LabVIEW; > 0 raises the glue tip for a test; pick and place unchanged)",
                   style="Help.TLabel").pack(side="left")
-        self.asm_info = ttk.Label(asm, font=info_font, justify="left")
-        self.asm_info.pack(anchor="w", pady=(4, 0))
+        self.asm_info = ttk.Label(asm, font=info_font, justify="left")   # packed under the buttons (2026-12-12)
         # the glue's clock and positions: the Dispense tab only (operator 2026-12-04: no other step's
         # status is shown here either)
         row = ttk.Frame(asm); row.pack(fill="x", pady=(4, 0))
@@ -922,13 +916,13 @@ class JogCamApp:
             "position, in the same order -> Z up and home." + NL
             + "A dummy run: the same, with an empty syringe. Start Z: the Pick & place tab's "
             "fields.")).pack(anchor="w", pady=(4, 0))
+        self.asm_info.pack(anchor="w", pady=(4, 0))    # the plan under the buttons: Assemble always in view (operator 2026-12-12)
         self.asm_stop_flag = False
         self.comp_kind.bind("<<ComboboxSelected>>", lambda e: self._feature_for_tab(), add="+")
 
         # Vacuum page: one row per line, with the valve output and the line's vacuum sensor as
         # lights (read every 0.5 s), On/Off per valve; all off works without Arm
-        vac = ttk.Frame(self.tabs, padding=(8, 6))
-        self.tabs.add(vac, text="Vacuum")
+        vac = self._scroll_tab("Vacuum")
         vrow = ttk.Frame(vac); vrow.pack(fill="x")
         tk.Button(vrow, text="All valves OFF", bg=WARN_BG, font=("Segoe UI", 9, "bold"),
                   command=self.all_valves_off).pack(side="left")
@@ -6134,6 +6128,10 @@ def main(argv=None):
     a = ap.parse_args(argv)
     g = make_sim_gantry() if a.sim else Gantry.hardware(dry_run=True)
     root = tk.Tk()
+    try:
+        root.state("zoomed")               # maximized (operator 2026-12-12: it opened wider than the screen)
+    except tk.TclError:
+        pass
     JogCamApp(root, g, allow_live=a.live or a.sim, job_port=a.job_port or None)
     root.mainloop()
 
