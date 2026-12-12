@@ -125,6 +125,22 @@ def test_gui_runs_jobs_through_its_own_handlers(cfg, fast, quick_glue, monkeypat
         root.destroy()
 
 
+def test_safe_mode_is_off_at_start(cfg, monkeypatch, tk_root):
+    """Operator 2026-12-12: the GUI starts with safe mode OFF (the tests set it ON), shown in the
+    warning colour; the label check stays off until ticked."""
+    from pygantry.apps import jogcam
+    monkeypatch.setattr(jogcam.JogCamApp, "SAFE_MODE_AT_START", False)
+    g, w = _sim(cfg)
+    app, root, asked = _app(cfg, monkeypatch, tk_root, g)
+    try:
+        assert not app.safe_mode and not app.safe_var.get()
+        assert app.safe_chk.cget("text") == "Safe mode OFF: motions go WITHOUT asking"
+        assert not app.run_labels.get()
+    finally:
+        app.release_ui()
+        root.destroy()
+
+
 def test_safe_mode_off_skips_motion_dialogs_only(cfg, fast, quick_glue, monkeypatch, tk_root):  # noqa: F811
     """Safe mode is ON at start. OFF: motions go without the Move dialog (their waypoints are in
     the messages), while the operator's own steps (checklist, Assembly done) still ask."""

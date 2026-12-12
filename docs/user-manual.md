@@ -52,7 +52,8 @@ ends with U at 90°.
 4. **Messages:** everything the run says. The full record is in `logs/<date>.log`.
 5. **Mode, ABORT, Pause:**
    - **ABORT** (or Esc) stops everything. See [Stopping](#pause-stop-and-abort).
-   - **Safe mode** is ticked at every start: each motion is shown and waits for **Move**.
+   - **Safe mode** is off at start (since 2026-12-12): motions go without asking and are listed in
+     the messages. Tick it to have each motion shown and wait for **Move**.
    - **Remote jobs** lets an agent on this PC send jobs.
 6. **Move:** Go live, Arm (it also clears axis faults and enables the motors), Home; jog
    buttons with their step; go to X Y Z, and go to U. While **Joystick** is ticked, the
@@ -90,6 +91,21 @@ Set this once per run. Every tab uses it.
 On the **Assembly** tab, keep "measure the trays and parts first" ticked and press
 **Assemble**. Untick it only to reuse this session's measurements. All positions in a run are
 one type. Everything is computed before the glue goes on, so a wrong input stops the run early.
+
+**Check the tray and PUT labels first** (optional, also on the Pick & place tab) reads the QR
+labels before anything else, with the webcam at Z 0. Nothing is lowered and no valve changes.
+- It checks the component tray label of each slot and the PUT label of each position.
+- **Component tray** (`CT1-Hex`, `CT2-Si`...): its number and the part, Hex for a module run
+  or Si for a protomodule run.
+- **PUT** (`P3-PT-W-Hex`...): its fixture row, the part, and the baseplate.
+  - Ti is titanium, W is CuW.
+  - The baseplate is taken from the DB record tab's baseplate material, so set it before the
+    run.
+- A wrong label, or one it can't read after 3 pictures, is shown in one question that lists
+  each mismatch. It asks even with safe mode off.
+  - **OK:** they are right, or you have just put the right ones in place. The run goes on.
+  - **Cancel:** the run stops. Nothing has been glued or picked up yet.
+  - Nothing is changed for you: fix the DB record or the Run panel yourself if needed.
 
 The run then goes through these steps. You only act where it asks.
 
@@ -169,8 +185,8 @@ the bottom, is for testing: check the dispenser, set the pressure, glue on/off, 
   the run again.
 - **After an E-stop:** check the gantry, then **Arm**. Also **Home** if anything was moved by
   hand.
-- **Safe mode:** while ticked, every motion waits for **Move**. Untick it to run without the
-  motion dialogs. Your own steps still always ask: Secure syringe, Remove syringe, Check o-ring,
+- **Safe mode:** off at start. While ticked, every motion waits for **Move**, and the assembly
+  checklist before the glue asks. Your own steps still always ask: Secure syringe, Remove syringe, Check o-ring,
   Record by eye and the hexaboard warnings.
 
 ## Vacuum

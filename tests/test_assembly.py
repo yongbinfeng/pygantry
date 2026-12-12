@@ -455,6 +455,52 @@ def test_gui_assembly_tab(cfg, fast, quick_glue, monkeypatch, tk_root):
         assert app.pp_pos_lbls[(1, 1)].cget("bg") == app.GLUE_COLOURS["done"][0]
         assert chr(0x2713) in app.pp_pos_lbls[(1, 1)].cget("text")
         assert app.pp_pos_lbls[(2, 2)].cget("bg") == app.GLUE_COLOURS["off"][0]
+        # the label check (operator 2026-12-12): read before anything else. Every mismatch (here a
+        # silicon tray in a module run, and a Ti PUT while the DB record says CuW) is one question:
+        # Cancel stops before the measurements, OK goes on and changes nothing; then a picture
+        # without a label, a second one with it
+        from pygantry import labels
+        seen = {"component tray 1 (slot 1)": [["CT1-Si"]], "PUT row 1 (slot 1 pos 1)": [["P1-PT-Ti-Hex"]]}
+        shots, answer = [], {}
+
+        def take(heads):
+            (place, head), = heads.items()
+            shots.append((place, head))
+            return {place: place}
+
+        def ask(parent, title, text, *a, **k):
+            asked.append(title)
+            return answer.get(title, True)
+        monkeypatch.setattr(jogcam, "ask_move", ask)
+        monkeypatch.setattr(labels, "read", lambda img: (seen[img].pop(0) if len(seen[img]) > 1 else seen[img][0]))
+        app._labels_take = take
+        app.dbv["bp_material"].set("CuW")
+        app.run_labels.set(True)
+        del events[:], asked[:]
+        answer["Tray and PUT labels: check"] = False                   # a silicon tray in a module run
+        app.pp_run_all(); wait_idle()
+        assert events == [] and asked == ["Tray and PUT labels: check"], (events, asked, log())
+        assert "the label says CT1-Si, for silicons, but this run picks up hexaboards" in log()
+        assert "the label says P1-PT-Ti-Hex, for a titanium baseplate, but the DB record of slot 1 pos 1 says CuW" in log()
+        assert "label check: stopped by the operator" in log()
+        assert [p for p, h in shots] == ["component tray 1 (slot 1)", "PUT row 1 (slot 1 pos 1)"]
+        assert shots[1][1] == labels.PUT_HEAD[1]
+        del asked[:]
+        answer["Tray and PUT labels: check"] = True                    # OK: goes on, nothing changed
+        app.pp_run_all(); wait_idle()
+        assert asked[0] == "Tray and PUT labels: check" and events == ["tray 3", "part 1 0"], (events, asked, log())
+        assert app.dbv["bp_material"].get() == "CuW"
+        seen["component tray 1 (slot 1)"] = [["CT1-Hex"]]
+        app.dbv["bp_material"].set("Titanium")
+        seen["PUT row 1 (slot 1 pos 1)"] = [[], ["P1-PT-Ti-Hex"]]
+        del shots[:], events[:], asked[:]
+        app.pp_run_all(); wait_idle()
+        assert "labels OK: CT1-Hex, P1-PT-Ti-Hex" in log(), log()
+        assert not [t for t in asked if "label" in t.lower() or "Baseplate" in t]
+        assert events == ["tray 3", "part 1 0"], (events, log())
+        assert shots[2][1] == (labels.PUT_HEAD[1][0] - 20.0, labels.PUT_HEAD[1][1])      # the shifted retry
+        app.run_labels.set(False)
+        del app._labels_take
         # Measure all trays / positions (operator 2026-12-03): every ticked position's tray and part,
         # one that fails reported and the next one measured; no glue
         del events[:]

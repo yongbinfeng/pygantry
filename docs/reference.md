@@ -62,7 +62,8 @@ Not in git:
   A move that hangs (an E-stop mid-move) is aborted, and the GUI stays free.
 - **Travel order.** An XY move over 5 mm goes Z up to 0, then XY, then Z down. Short local
   moves stay low: up to 5 mm on the assembly tray, 10 mm on the parts.
-- **Safe mode** (ticked at every start). Every motion is shown step by step and waits for
+- **Safe mode** (off at start since operator 2026-12-12, `JogCamApp.SAFE_MODE_AT_START`; the tests
+  start it on). Every motion is shown step by step and waits for
   **Move**; Cancel sends nothing. Unticked, motions go without the dialog.
   - The operator's own steps always ask: Secure syringe, Remove syringe, Check o-ring (every
     part), a centre check or sensor ID that needs an eye, Record by eye, and the hexaboard
@@ -269,6 +270,24 @@ Details:
   slot 1, assembly tray slot 2, component tray slot 2. They are turned on before anything moves
   and never off, except by **All valves OFF**.
 - The silicon centre check never runs with a PUT on the head.
+- **QR labels** (`labels.py`, operator 2026-12-12): the optional "check the tray and PUT labels
+  first" runs before the measurements and the glue.
+  - **Names:** component trays `CT<tray>-<Hex|Si>`, which change with the part only; PUTs
+    `P<row>-PT-<Ti|W>-<Hex|Si>`, which change with the part and with the baseplate thickness.
+  - **Pictures:** webcam at the travel height through `webcam.take_pictures`. From Z 0 the
+    webcam sees about 187 × 108 mm, so the label can be anywhere in the picture.
+  - **Head positions:** `labels.TRAY_HEAD` (one per slot) and `labels.PUT_HEAD` (one per row),
+    measured 2026-12-12. Labels on rows 2 and 4 sit turned about 30° on another nose.
+  - **Reading:** both OpenCV QR readers, because each missed some pictures the other read. Up to
+    3 pictures per place: the stored position, then −20 mm X, then +20 mm Y.
+    `P1-PT-W-Hex` read only from the shifted picture, with the room light on or off; it may be
+    remade.
+  - **Baseplate:** taken from the DB record's `bp_material`.
+  - A slot 2 PUT's centre is out of the webcam's reach (head X > 1250), so its label must sit on
+    the −X side.
+  - Every mismatch or unread label goes into one question (`_ask_from_worker`), which always
+    asks. OK goes on and changes nothing. Cancel raises `AssemblyError` before anything is held,
+    glued or picked up. The simulator skips the check.
 - Speeds: XY 300 mm/s without a part, 100 with one; Z 15 mm/s; U 25 °/s.
 
 ## Parts database

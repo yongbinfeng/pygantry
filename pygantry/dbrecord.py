@@ -209,6 +209,14 @@ def module_name_for(proto_name):
     return p[:3] + "M" + p[4:] if parse_name(p) and p[3] == "P" else ""
 
 
+def proto_name_for(module_name):
+    """The protomodule's name from its module's (M -> P), or "" if it is not a module name.
+    Operator 2026-12-12: protomodules have no QR label of their own; the module label is scanned
+    on the protomodule's record and its M turned into P."""
+    m = _clean(module_name)
+    return m[:3] + "P" + m[4:] if parse_name(m) and m[3] == "M" else ""
+
+
 def name_kind_errors(rec):
     """A protomodule record needs a P name; a module record an M name on a protomodule (P) ID,
     the protomodule's own name with P -> M. Operator 2026-12-11: the module form kept the

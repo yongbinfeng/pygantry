@@ -74,6 +74,12 @@ def test_check_errors_warnings_and_dummy():
     assert "no operator" in errors and "no PUT ID" in errors and any("is not a name" in e for e in errors)
 
 
+def test_protomodule_name_from_the_module_label():
+    assert R.proto_name_for("320MLF3TDTT0922") == "320PLF3TDTT0922"
+    assert R.proto_name_for("320-MLF3TDTT0922") == "320PLF3TDTT0922"
+    assert R.proto_name_for("320PLF3TDTT0922") == "" and R.proto_name_for("320BAFLWIH03151") == ""
+
+
 def test_module_record_with_the_protomodule_runs_names_is_refused():
     """Operator 2026-12-11: the module form kept the protomodule run's names (a P name and the
     baseplate ID). Each is an error, so Push sends nothing."""
@@ -221,6 +227,16 @@ def test_db_record_tab(cfg, monkeypatch, tk_root, tmp_path):
         app.dbv["ass_type"].set("module")
         assert app.db_top_lbl.cget("text") == "hexaboard ID"                  # labels follow the type
         app.dbv["ass_type"].set("proto")
+        # the module label scanned on the protomodule record (operator 2026-12-12): M -> P, once complete
+        app.dbv["stack_name"].set("320MLF3WDTT015")
+        assert app.dbv["stack_name"].get() == "320MLF3WDTT015"
+        app.dbv["stack_name"].set("320-MLF3WDTT0155")
+        assert app.dbv["stack_name"].get() == "320PLF3WDTT0155"
+        app.dbv["ass_type"].set("module")
+        app.dbv["stack_name"].set("320MLF3WDTT0155")                          # a module keeps its M
+        assert app.dbv["stack_name"].get() == "320MLF3WDTT0155"
+        app.dbv["ass_type"].set("proto")                                      # and the type switch turns it
+        assert app.dbv["stack_name"].get() == "320PLF3WDTT0155"
         for k, v in (("base_layer_id", "320BAFLWIH03151"), ("top_layer_id", "101253_0"),
                      ("stack_name", "320PLF3WDTT0155"), ("ass_tray_id", "2"), ("comp_tray_id", "2"),
                      ("put_id", "1"), ("operator", "kcowling"), ("glue_batch", "G1")):

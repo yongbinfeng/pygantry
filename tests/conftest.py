@@ -92,3 +92,11 @@ def tk_root():
     root.withdraw()
     yield root
     root.destroy()
+
+
+@pytest.fixture(autouse=True)
+def _safe_mode_on_in_tests(monkeypatch):
+    """The GUI starts with safe mode OFF (operator 2026-12-12); the GUI tests check the motion
+    dialogs, so they start it ON as before."""
+    from pygantry.apps import jogcam
+    monkeypatch.setattr(jogcam.JogCamApp, "SAFE_MODE_AT_START", True)

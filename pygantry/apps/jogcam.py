@@ -28,7 +28,8 @@ from tkinter import messagebox, ttk
 
 import numpy as np
 
-from .. import assembly, components, config, db, dbrecord, dispense, fiducials, hbcode, jobs, partmodel, pickplace, tray, webcam
+from .. import assembly, components, config, db, dbrecord, dispense, fiducials, hbcode, jobs, labels, partmodel, pickplace, \
+    tray, webcam
 from ..gantry import Gantry, format_waypoints
 from ..fidsession import StepError
 from ..safety import Cancelled, SafetyError
@@ -289,6 +290,8 @@ def _mmss(seconds):
 
 
 class JogCamApp:
+    SAFE_MODE_AT_START = False     # operator 2026-12-12: safe mode OFF at start (it was ON)
+
     def __init__(self, root, gantry, allow_live=False, start_threads=True, job_port=None):
         self.root, self.g, self.allow_live = root, gantry, allow_live
         # jobs from other programs (pygantry.jobs): off until the operator ticks "Remote jobs"
@@ -340,10 +343,11 @@ class JogCamApp:
         self._qids = itertools.count(1)
         self.env_last = None                   # the room's last T/RH reading (dict), for the DB record
         self.db_busy = False
-        # Safe mode (ON at every start): each motion is shown and waits for Move. OFF: motions go
-        # without the dialog (shown in the messages); the operator's other steps (checklists,
-        # Done, Record by eye, Home) still ask. Only the GUI's tick box changes it.
-        self.safe_mode = True
+        # Safe mode: each motion is shown and waits for Move. OFF: motions go without the dialog
+        # (shown in the messages); the operator's other steps (Done, Record by eye, Home, the o-ring
+        # and vacuum questions) still ask. Only the GUI's tick box changes it. OFF at start since
+        # operator 2026-12-12 (the setup is stable; SAFE_MODE_AT_START, the tests keep it ON).
+        self.safe_mode = bool(self.SAFE_MODE_AT_START)
         gantry.confirm_fn = self._confirm_motion
         self.stop = threading.Event()
         self.env_text = "T/RH: reading the database..."        # filled by _poll_env
@@ -504,10 +508,12 @@ class JogCamApp:
         self.remote_chk = tk.Checkbutton(top, text="Remote jobs (agents on this PC)",
                                          variable=self.remote_var, command=self.toggle_remote, anchor="w")
         self.remote_chk.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(2, 0))
-        self.safe_var = tk.BooleanVar(value=True)
+        self.safe_var = tk.BooleanVar(value=self.safe_mode)
         self.safe_chk = tk.Checkbutton(top, text="Safe mode: each motion waits for Move",
                                        variable=self.safe_var, command=self.toggle_safe, anchor="w")
         self.safe_chk.grid(row=2, column=0, columnspan=2, sticky="ew")
+        if not self.safe_mode:
+            self.toggle_safe()                     # the OFF colour and the message at start
 
         # ---- Move (always visible): machine, jog, go to, rotation U
         mv = ttk.LabelFrame(right, text="Move", padding=(8, 4))
@@ -810,6 +816,12 @@ class JogCamApp:
             side="left", padx=(0, 10))
         self.pp_measure = tk.BooleanVar(value=True)
         ttk.Checkbutton(row, text="measure the trays and parts first", variable=self.pp_measure).pack(side="left")
+        # operator 2026-12-12: optional, the QR labels of the component trays and PUTs read first
+        # (webcam at Z 0) and compared with the Run panel and the DB record's baseplate; one tick,
+        # shown on the Pick & place and Assembly tabs
+        self.run_labels = tk.BooleanVar(value=False)
+        ttk.Checkbutton(row, text="check the tray and PUT labels first", variable=self.run_labels).pack(
+            side="left", padx=(10, 0))
         row = ttk.Frame(ppt); row.pack(fill="x", pady=(6, 0))
         tk.Button(row, text="Pick & place all", width=18, bg="#9cc3ea", font=("Segoe UI", 10, "bold"),
                   command=self.pp_run_all).pack(side="left", padx=1)
@@ -882,6 +894,8 @@ class JogCamApp:
             side="left", padx=(0, 10))
         self.asm_measure = tk.BooleanVar(value=True)        # operator 2026-11-24: measure, then assemble
         ttk.Checkbutton(row, text="measure the trays and parts first", variable=self.asm_measure).pack(side="left")
+        ttk.Checkbutton(row, text="check the tray and PUT labels first", variable=self.run_labels).pack(
+            side="left", padx=(10, 0))
         row = ttk.Frame(asm); row.pack(fill="x", pady=(4, 0))
         ttk.Label(row, text="dispense clearance mm").pack(side="left")
         self.asm_clear = ttk.Entry(row, width=6)                   # 0 = LabVIEW's glue height
@@ -1139,7 +1153,7 @@ class JogCamApp:
             "tray", "comp_kind", "comp_tray", "comp_slot", "comp_id_axis",
             "disp_type", "disp_clear", "disp_measure", "dsp_pressure", "dsp_shot",
             "pp_slot", "pp_position", "pp_tray", "pp_comp", "pp_thick",
-            "asm_type", "asm_clear", "asm_measure")
+            "asm_type", "asm_clear", "asm_measure", "run_labels")
             if hasattr(self, n)}
         for key in ("disp", "asm"):                    # the positions: disp_s1_tray, asm_s1p2_use, ...
             tg = getattr(self, "tg_" + key, None)
@@ -1632,6 +1646,7 @@ class JogCamApp:
         self.asm_clear.delete(0, "end")
         self.asm_clear.insert(0, str(v))
         self.asm_measure.set(self._flag(P, "measure", True))
+        self.run_labels.set(self._flag(P, "labels", self.run_labels.get()))   # labels=true: the label check
         self.push_defaults("asm")
 
     def _tracked(self, job, fn):
@@ -4092,6 +4107,38 @@ class JogCamApp:
         (when ticked), PUT, part, place on each, home."""
         self.asm_run(glue=False)
 
+    def _check_labels(self, want, what="assembly"):
+        """Worker: the tray and PUT labels read with the webcam at the travel height (Z 0, nothing
+        lowered, no valve) and compared with the run (operator 2026-12-12). Every mismatch, or a
+        label not read, is asked about (always, safe mode or not): OK goes on, Cancel stops the
+        run before anything else (no glue, no vacuum change). A PUT for another baseplate than the
+        DB record's is one more line of the same question; nothing is changed in the record."""
+        if getattr(self.g, "is_simulated", False) and not getattr(self, "_labels_take", None):
+            self.say("%s: label check skipped in the simulator (no labels to read)" % what)
+            return []
+        self.say("%s: reading the labels: %s" % (what, ", ".join(w["place"] for w in want)))
+        res = labels.scan(self.g, self._webcam(), want, say=self.say, take=getattr(self, "_labels_take", None))
+        for r in res:
+            self.g.log.info("labels: %s -> %s%s", r["place"], r["text"],
+                            "; " + "; ".join(r["problems"]) if r["problems"] else "")
+        bad = [p for r in res for p in r["problems"]]
+        stop = "nothing glued or picked up yet"
+        if bad:
+            for b in bad:
+                self.say("%s: LABEL %s" % (what, b))
+            ok = self._ask_from_worker(
+                "Tray and PUT labels: check",
+                "%s\n\nCheck the trays and PUTs on the table, the Run panel and the DB record's baseplate.\n- "
+                "OK: they are right (or you "
+                "have just put the right ones in place): the run goes on.\n- Cancel: the run stops (%s)."
+                % ("\n".join(bad), stop), ok_text="OK")
+            if not ok:
+                raise assembly.AssemblyError("label check: stopped by the operator (%s): %s" % (stop, "; ".join(bad)))
+            self.g.log.info("labels: the operator went on past: %s", "; ".join(bad))
+        self.say("%s: labels %s: %s" % (what, "checked" if bad else "OK",
+                                        ", ".join(r["text"] or "(not read)" for r in res)))
+        return res
+
     def asm_run(self, glue=True):
         """Assemble every ticked position (operator 2026-11-24): vacuum ON, measure the assembly
         trays and the parts (when ticked), then assembly.run_many: Secure syringe, the glue on
@@ -4125,6 +4172,11 @@ class JogCamApp:
         axis = self.comp_id_axis.get() or components.ID_SCAN["axis"]
         parts = [self._asm_part(typ, t) for t in targets]
         names = ", ".join("slot %d pos %d" % (t["slot"], t["pos"]) for t in targets)
+        want = None
+        if self.run_labels.get():                  # what the labels must say (operator 2026-12-12)
+            mats = {(t["slot"], t["pos"]): self._db_record((t["slot"], t["pos"])).get("bp_material")
+                    for t in targets}
+            want = labels.expected(targets, assembly.COMPONENT_KIND.get(typ), mats, pickplace.put_row)
 
         ids = self._db_ids()                       # the DB record's names now (the glue pictures' folders)
         self._oring_stop("a new %s started" % what)               # the last assembly is over (2026-12-10)
@@ -4143,6 +4195,9 @@ class JogCamApp:
             self.env_at_start(what)
             begin, env = datetime.datetime.now(), self.env_last
             self.ui_calls.put(lambda: self._db_auto(begin=begin, env=env))
+            if want is not None:
+                stopped("reading the tray and PUT labels")
+                self._check_labels(want, what)
             if measure:
                 stopped("holding the trays and the parts")
                 for sl in sorted({t["slot"] for t in targets}):         # nothing moves on the trays while
@@ -5012,8 +5067,12 @@ class JogCamApp:
         r_ = row(parent=pf)
         self.db_name_lbl = lab(r_, "", width=18, font=("Segoe UI", 9, "bold"))
         entry(r_, "stack_name", 20)
-        # no "Next number" (operator 2026-12-06): the name is the one on the QR label, scanned
-        lab(r_, "(scan the QR code; no hyphens)", style="Help.TLabel")
+        # no "Next number" (operator 2026-12-06): the name is the one on the QR label, scanned.
+        # A protomodule has no label of its own (operator 2026-12-12): the module label scanned on
+        # a protomodule record turns into the protomodule's name, M -> P, as soon as it is complete
+        lab(r_, "(scan the QR code; on a protomodule the module label's M becomes P)", style="Help.TLabel")
+        for k in ("stack_name", "ass_type"):
+            self.dbv[k].trace_add("write", lambda *a: self._db_proto_name())
         r_ = row(parent=pf)
         lab(r_, "assembly tray ID")
         self.db_tray_cb = combo(r_, "ass_tray_id", list(self.tray.cget("values")), 4, free=True)
@@ -5749,6 +5808,17 @@ class JogCamApp:
     # -- one record per assembled position (operator 2026-11-24: N positions -> N parts, N baseplates,
     #    N (proto)modules). The form shows one; its table slot / position pick which. The fields
     #    below are kept per position, the rest (type, batches, operator, times...) are shared.
+    def _db_proto_name(self):
+        """UI thread: on a protomodule record, a module name (the module label scanned) becomes
+        the protomodule's, M -> P (operator 2026-12-12)."""
+        if self.dbv["ass_type"].get().strip() != "proto":
+            return
+        name = self.dbv["stack_name"].get()
+        p = dbrecord.proto_name_for(name)
+        if p and p != name:
+            self.dbv["stack_name"].set(p)
+            self.say("DB record: protomodule name %s (from the module label %s, M -> P)" % (p, name.strip()))
+
     DB_PER_POSITION = ("base_layer_id", "top_layer_id", "stack_name", "sen_grade", "sen_thickness", "ass_tray_id",
                        "comp_tray_id", "put_id", "comment")
     DB_PART_FIELDS = ("base_layer_id", "top_layer_id", "stack_name", "sen_grade", "put_id", "comment")
